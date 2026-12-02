@@ -140,6 +140,7 @@ def _freeze_real_store_specs() -> tuple[tuple[Path, bool], ...]:
             # this docstring names as the protected set -- drops out of the
             # frozen roots entirely.
             (Path.home(), False),
+            (Path.home() / ".gemini" / "agy-swap", True),
             # THE MIGRATION FLAG, which no other root reaches: it is a
             # SIBLING of the backup root, not a child. A test allowed to
             # create it leaves it behind -- `RealStoreWriteBlocked` is not an
