@@ -259,7 +259,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("login", aliases=["add"], help="sign in to a new account or an existing slot")
     p.add_argument("account", nargs="?", metavar="ACCOUNT")
     p.add_argument("--alias", help="assign a short name to the account")
-    p.add_argument("--email", help="label the account with its email address")
+    p.add_argument("--email", help="set the display email manually")
     p.add_argument("--slot", type=int, help="use a specific free slot for a new account")
     p.set_defaults(func=cmd_login)
 

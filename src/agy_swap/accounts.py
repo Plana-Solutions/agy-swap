@@ -7,16 +7,16 @@ Only agy uses the sign-in files inside that directory.
 
 from __future__ import annotations
 
-import re
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from agy_swap._core.mappings import MappingStore
 from agy_swap._core.models import normalize_alias
 
-from agy_swap import profiles
+from agy_swap import _email_capture, profiles
 from agy_swap.profiles import AgySwapError
 
 
@@ -87,8 +87,13 @@ def _find(identifier: str, accounts: list[Account]) -> Account | None:
         return next((account for account in accounts if account.name == key[8:]), None)
     if key.startswith("slot:"):
         return next((account for account in accounts if str(account.number) == key[5:]), None)
-    match = next((account for account in accounts if key in (account.name, account.alias)
-                  or ("@" in key and key == account.label.lower())), None)
+    if "@" in key:
+        matches = [account for account in accounts if key == account.label.lower()]
+        if len(matches) > 1:
+            slots = ", ".join(f"slot:{account.number}" for account in matches)
+            raise AgySwapError(f"email matches multiple accounts; choose {slots} or use an alias")
+        return next(iter(matches), None)
+    match = next((account for account in accounts if key in (account.name, account.alias)), None)
     if key.isascii() and key.isdecimal():
         slot = next((account for account in accounts if str(account.number) == key), None)
         if slot is not None:
@@ -122,11 +127,11 @@ def _alias(value: str, accounts: list[Account], *, owner: str | None = None) -> 
 
 
 def prepare_login(identifier: str | None, alias: str | None, slot: int | None,
-                  email: str | None = None) -> Account:
+                  email: str | None = None, *, attempt: str | None = None) -> Account:
     """Resolve a re-login or reserve a profile for agy's interactive sign-in."""
     if email is not None:
-        email = email.strip().lower()
-        if not re.fullmatch(r"[^\s@]+@[^\s@]+", email):
+        email = _email_capture.normalize_email(email)
+        if email is None:
             raise AgySwapError("enter a valid Google account email address")
     with profiles.state_lock():
         state = profiles.load_state()
@@ -134,12 +139,12 @@ def prepare_login(identifier: str | None, alias: str | None, slot: int | None,
         existing = _find(identifier, accounts) if identifier else None
         if identifier and existing is None and (identifier.isdecimal() or "@" in identifier):
             resolve(identifier, accounts)
-        if email:
-            owner = _find(email, accounts)
-            if owner is not None and identifier and owner != existing:
+        if email and not identifier:
+            existing = _find(email, accounts)
+        elif email and (existing is None or existing.label != email):
+            owner = next((account for account in accounts if account.label.lower() == email), None)
+            if owner is not None and owner != existing:
                 raise AgySwapError(f"email is already assigned to account {owner.number}")
-            if not identifier:
-                existing = owner
         if existing is not None:
             if slot is not None and slot != existing.number:
                 raise AgySwapError("use agyswap move to change an existing account's slot")
@@ -158,6 +163,8 @@ def prepare_login(identifier: str | None, alias: str | None, slot: int | None,
                               instance=profiles.profile_instance(name, state))
         if profiles.default_profile(state) is None:
             state["default"] = account.name
+        if attempt is not None:
+            state.setdefault("login_attempts", {})[account.name] = attempt
         _save(state, [item for item in accounts if item.name != account.name] + [account])
         return account
 
@@ -252,23 +259,51 @@ def run_account(identifier: str | None, *, by_profile: bool = False) -> Account:
     return match
 
 
-def launch(agy: str, account: Account, args: list[str]) -> int:
+def launch(agy: str, account: Account, args: list[str], *, env: dict[str, str] | None = None) -> int:
     profiles.require_profile(account.name)
     if profiles.profile_instance(account.name, profiles.load_state()) != account.instance:
         raise AgySwapError("the profile changed; choose the account again")
     try:
-        return subprocess.call(profiles.agy_argv(agy, account.name, args), env=profiles.profile_env())
+        return subprocess.call(profiles.agy_argv(agy, account.name, args),
+                               env=profiles.profile_env() if env is None else env)
     except KeyboardInterrupt:
         return 130
+
+
+def _save_login_email(account: Account, attempt: str, email: str) -> Account | None:
+    with profiles.state_lock():
+        state = profiles.load_state()
+        if state.get("login_attempts", {}).get(account.name) != attempt:
+            return None
+        accounts = roster(state)
+        current = next((item for item in accounts if item.name == account.name), None)
+        if current is None or current.instance != account.instance or current.label == email:
+            return None
+        updated = replace(current, label=email)
+        _save(state, [updated if item == current else item for item in accounts])
+        return updated
 
 
 def login(identifier: str | None = None, alias: str | None = None, slot: int | None = None,
           email: str | None = None) -> int:
     agy = profiles.find_agy()
-    account = prepare_login(identifier, alias, slot, email)
+    attempt = uuid4().hex
+    account = prepare_login(identifier, alias, slot, email, attempt=attempt)
     print(f"Starting agy for account {account.number} ({account.display_name}). Sign in, then quit agy.")
-    code = launch(agy, account, [])
+    captured = None
+    if email is None:
+        with TemporaryDirectory(prefix="agy-swap-login-") as directory:
+            capture = Path(directory) / "email"
+            env = profiles.profile_env()
+            settings = _email_capture.session_settings(capture, env)
+            code = launch(agy, account, ["--settings", settings], env=env)
+            captured = _email_capture.read_email(capture)
+    else:
+        code = launch(agy, account, [])
     profiles.clear_usage(account.name, expected_instance=account.instance)
+    if captured and (updated := _save_login_email(account, attempt, captured)):
+        account = updated
+        print(f"Saved email for account {account.number} ({captured})")
     if code == 0:
         print(f"Check it with: agyswap usage {account.number}")
     return code

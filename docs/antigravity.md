@@ -13,11 +13,11 @@ agyswap run work -- --resume
 agyswap watch
 ```
 
-Choose Google OAuth during each sign-in and quit `agy` when done. The first slot becomes active. `login ACCOUNT` opens the sign-in for an existing profile. `login --email ADDRESS` uses the address you provide as a display label and selector. Antigravity handles account selection in the browser. The `add` command also starts Antigravity sign-in.
+Choose Google OAuth during each sign-in and quit `agy` when done. The first slot becomes active. `login` saves the email Antigravity reports through its [status line](https://antigravity.google/docs/cli/statusline/) and shows it in the account list and Watch. For an existing slot, run `login ACCOUNT` and quit once the Antigravity prompt appears. Use `login --email ADDRESS` to supply the label yourself. The status-line hook applies for the login session. Antigravity handles account selection in the browser. The `add` command also starts Antigravity sign-in.
 
 ## Switch and organize accounts
 
-- `switch ACCOUNT` selects a slot by number, alias, or email label for future `agyswap run` launches. A bare `switch` cycles through enabled slots in number order. Use `disable ACCOUNT` and `enable ACCOUNT` to control that rotation. Disabled accounts remain available for explicit selection.
+- `switch ACCOUNT` selects a slot by number, alias, or email label for future `agyswap run` launches. If several slots show the same email, choose by slot or alias. A bare `switch` cycles through enabled slots in number order. Use `disable ACCOUNT` and `enable ACCOUNT` to control that rotation. Disabled accounts remain available for explicit selection.
 - `alias ACCOUNT ALIAS` names a slot. Use `alias ACCOUNT --unset` to clear it. `move ACCOUNT SLOT` assigns a slot number and exchanges accounts when the destination is occupied. `swap ACCOUNT ACCOUNT` exchanges two existing slots.
 - `map ACCOUNT [DIRECTORY]` makes a bare `agyswap run` choose that account in the directory and its descendants. Bindings follow the profile when slots move. Use `map` to list bindings and `unmap [DIRECTORY]` to remove one. An explicit `run ACCOUNT` takes precedence over a binding.
 - `remove ACCOUNT` deletes the local profile, its sign-in, and its mappings. Close sessions for that profile and let any quota checks finish first.

@@ -505,7 +505,7 @@ def delete_profile(name: str, state: dict) -> None:
         raise AgySwapError("a quota check is running for this profile; retry once it finishes")
     shutil.rmtree(path)
     _usage_state(state).pop(name, None)
-    for field in ("accounts", "profile_instances", "quota_epochs"):
+    for field in ("accounts", "profile_instances", "quota_epochs", "login_attempts"):
         rows = state.get(field)
         if isinstance(rows, dict):
             rows.pop(name, None)

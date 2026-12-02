@@ -341,6 +341,75 @@ def test_cli_login_does_not_create_profile_if_agy_is_missing(home, monkeypatch, 
     assert profiles.list_profiles() == []
 
 
+def _send_status_line(argv, env, payload):
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["statusLine"]["stack_with_default"] is True
+    result = subprocess.run(
+        settings["statusLine"]["command"], shell=True, env=env,
+        input=json.dumps(payload), text=True, capture_output=True, check=True,
+    )
+    assert not result.stdout and not result.stderr
+
+
+def test_login_saves_reported_email_on_existing_slot_and_preserves_alias(home, monkeypatch):
+    original = accounts.prepare_login(None, "work", 1)
+
+    def call(argv, env):
+        assert argv[1] == f"--app_data_dir=agy-swap/profiles/{original.name}"
+        _send_status_line(argv, env, {"email": "Work@Example.com", "conversation_title": "private"})
+        return 0
+
+    monkeypatch.setattr(accounts.subprocess, "call", call)
+    assert cli.main(["login", "1"]) == 0
+    assert accounts.resolve("work@example.com") == accounts.resolve("work")
+    row, = AgySwitcher().accounts_snapshot(fetch=set()).accounts
+    assert (row.org_uuid, row.alias, row.email) == (original.name, "work", "work@example.com")
+    assert "private" not in profiles.state_path().read_text(encoding="utf-8")
+
+
+def test_login_preserves_saved_label_when_hook_has_no_email(home, monkeypatch):
+    original = accounts.prepare_login("work", None, None, "work@example.com")
+
+    def call(argv, env):
+        _send_status_line(argv, env, {"email": "invalid\x1b@example.com"})
+        _send_status_line(argv, env, {"agent_state": "authenticating"})
+        return 130
+
+    monkeypatch.setattr(accounts.subprocess, "call", call)
+    assert cli.main(["login", "work"]) == 130
+    assert accounts.resolve("work") == original
+
+
+def test_explicit_email_and_newer_login_take_precedence_over_a_pending_capture(home, monkeypatch):
+    accounts.prepare_login("work", None, None)
+
+    def call(argv, env):
+        if "--settings" in argv:
+            _send_status_line(argv, env, {"email": "older@example.com"})
+            assert cli.main(["login", "1", "--email", "newer@example.com"]) == 0
+        else:
+            assert "AGYSWAP_EMAIL_CAPTURE" not in env
+        return 0
+
+    monkeypatch.setattr(accounts.subprocess, "call", call)
+    assert cli.main(["login", "1"]) == 0
+    assert accounts.resolve("1").label == "newer@example.com"
+
+
+def test_shared_email_can_be_displayed_but_requires_distinct_selectors(home, monkeypatch, capsys):
+    def call(argv, env):
+        _send_status_line(argv, env, {"email": "shared@example.com"})
+        return 0
+
+    monkeypatch.setattr(accounts.subprocess, "call", call)
+    assert cli.main(["login", "--alias", "work"]) == 0
+    assert cli.main(["login", "--alias", "personal"]) == 0
+    assert [row.label for row in accounts.roster()] == ["shared@example.com", "shared@example.com"]
+    assert cli.main(["switch", "shared@example.com"]) == 2
+    assert "choose slot:1, slot:2 or use an alias" in capsys.readouterr().err
+    assert cli.main(["switch", "slot:2"]) == 0
+
+
 def test_cli_remove_requires_yes_without_a_terminal(home, monkeypatch):
     profiles.create_profile("work")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False, raising=False)
