@@ -18,13 +18,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from claude_swap import oauth
-from claude_swap.autoswitch import TickOutcome
-from claude_swap.json_output import usage_to_json
-from claude_swap.menubar import usage_summary
-from claude_swap.switcher import _format_usage_lines
-from claude_swap.tui.widgets import usage_rows
-from claude_swap.usage_store import FetchRecord, UsageStore
+from agy_swap._core import oauth
+from agy_swap._core.autoswitch import TickOutcome
+from agy_swap._core.json_output import usage_to_json
+from agy_swap._core.menubar import usage_summary
+from agy_swap._core.switcher import _format_usage_lines
+from agy_swap._core.tui.widgets import usage_rows
+from agy_swap._core.usage_store import FetchRecord, UsageStore
 from tests.test_autoswitch import EngineHarness, _usage
 
 _OMITTED = object()

@@ -5,12 +5,12 @@ from __future__ import annotations
 from functools import partial
 from pathlib import Path
 
-from claude_swap import tui as shared_tui
-from claude_swap.models import AccountSnapshot
-from claude_swap.tui import app as shared_app
-from claude_swap.tui.dashboard import DashboardScreen, MenuEntries
-from claude_swap.tui.modals import ConfirmModal
-from claude_swap.tui.widgets import AccountsPanel
+from agy_swap._core import tui as shared_tui
+from agy_swap._core.models import AccountSnapshot
+from agy_swap._core.tui import app as shared_app
+from agy_swap._core.tui.dashboard import DashboardScreen, MenuEntries
+from agy_swap._core.tui.modals import ConfirmModal
+from agy_swap._core.tui.widgets import AccountsPanel
 
 from agy_swap.collection import AgySwitcher
 

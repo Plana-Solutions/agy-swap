@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from claude_swap import macos_keychain
-from claude_swap import session as session_mod
-from claude_swap.credentials import (
+from agy_swap._core import macos_keychain
+from agy_swap._core import session as session_mod
+from agy_swap._core.credentials import (
     CLAUDE_CODE_KEYCHAIN_SERVICE,
     CLAUDE_CODE_MANAGED_KEYCHAIN_SERVICE,
     approved_form,
@@ -25,19 +25,19 @@ from claude_swap.credentials import (
 )
 from unittest.mock import patch
 
-from claude_swap.exceptions import (
+from agy_swap._core.exceptions import (
     ClaudeSwitchError,
     CredentialWriteError,
     SessionError,
     SwitchError,
     ValidationError,
 )
-from claude_swap.json_output import USAGE_API_KEY, usage_fields
-from claude_swap.models import Platform
-from claude_swap.paths import get_credentials_path, get_global_config_path
-from claude_swap.session import SessionManager
-from claude_swap.switcher import ClaudeAccountSwitcher
-from claude_swap.transfer import export_accounts, import_accounts
+from agy_swap._core.json_output import USAGE_API_KEY, usage_fields
+from agy_swap._core.models import Platform
+from agy_swap._core.paths import get_credentials_path, get_global_config_path
+from agy_swap._core.session import SessionManager
+from agy_swap._core.switcher import ClaudeAccountSwitcher
+from agy_swap._core.transfer import export_accounts, import_accounts
 
 API_KEY = "sk-ant-api03-" + "a1b2c3d4e5" * 4  # 53 chars
 OTHER_KEY = "sk-ant-api03-" + "z9y8x7w6v5" * 4
@@ -302,7 +302,7 @@ class TestStrategyBehaviour:
 
     def test_api_key_headroom_is_unknown(self):
         # None headroom == "unknown" == never auto-skipped by next-available.
-        from claude_swap import oauth
+        from agy_swap._core import oauth
 
         assert oauth.account_headroom(USAGE_API_KEY) is None
 
@@ -870,7 +870,7 @@ class TestATornConfigSurvivesAnOrdinarySwitch:
         def no_space(*_a, **_kw):
             raise OSError(28, "No space left on device")
 
-        with patch("claude_swap.switcher.atomic_write_bytes", side_effect=no_space):
+        with patch("agy_swap._core.switcher.atomic_write_bytes", side_effect=no_space):
             with pytest.raises(SwitchError):
                 s.switch_to("2", json_output=True)
 

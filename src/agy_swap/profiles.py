@@ -45,10 +45,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from claude_swap.exceptions import ClaudeSwitchError
-from claude_swap.fsutil import atomic_write_text, read_text_with_retry
-from claude_swap.locking import FileLock
-from claude_swap.usage_store import FetchRecord, UsageStore
+from agy_swap._core.exceptions import ClaudeSwitchError
+from agy_swap._core.fsutil import atomic_write_text, read_text_with_retry
+from agy_swap._core.locking import FileLock
+from agy_swap._core.usage_store import FetchRecord, UsageStore
 
 MIN_AGY_VERSION = (1, 5, 22)
 USAGE_TIMEOUT_SECONDS = 45

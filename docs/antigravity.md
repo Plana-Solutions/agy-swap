@@ -1,6 +1,6 @@
 # Antigravity CLI accounts
 
-`agyswap` shares `cswap`’s numbered account slots, quota bars, and interactive dashboard. Install [Google Antigravity CLI](https://antigravity.google/docs/cli/overview) 1.5.22 or newer and make it available on `PATH`. Set `AGY_SWAP_AGY` to an absolute executable path to choose a specific installation. From this checkout, install the `agyswap` and `cswap` commands with `uv tool install .`.
+Install [Google Antigravity CLI](https://antigravity.google/docs/cli/overview) 1.5.22 or newer and make it available on `PATH`. Set `AGY_SWAP_AGY` to an absolute executable path to choose a specific installation. From this checkout, run `uv tool install .` to install `plana-agyswap` and its `agyswap` command.
 
 ```bash
 agyswap login --alias work
@@ -30,11 +30,17 @@ If an older profile name is numeric and matches another account's slot, use `pro
 
 Run `agyswap` with no arguments to open the dashboard or `agyswap watch` to open the live monitor directly. Press `s` to pick an account in either view. Theme changes apply to the CLI and dashboard. You can also set them with `agyswap config set ui.theme dark`.
 
-`list` and `status` use the same bars and reset times as `cswap` and show the percentage used for each reported quota window. Count-based quotas show the remaining count. `usage ACCOUNT` prints the remaining quota for one account. `list --json`, `status --json`, and `usage --json` provide structured output. Use `list --no-usage` to print the roster alone.
+`list` and `status` draw usage bars and reset times for each reported quota window. Count-based quotas show the remaining count. `usage ACCOUNT` prints the remaining quota for one account. `list --json`, `status --json`, and `usage --json` provide structured output. Use `list --no-usage` to print the roster alone.
 
 Quota requests use the official `agy usage --json` command. The CLI and dashboard share cached readings and request pacing. `--refresh` requests a new reading subject to in-flight checks and retry delays. The dashboard observes usage and switching is an explicit action. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
 
-On macOS, install with `uv tool install '.[menubar]'`, then run `agyswap menubar` to open the foreground menu bar monitor. The menu shows usage, lets you pick an account or rotate to the next enabled one, and opens sign-in in Terminal.
+On macOS, install the menu bar extra with a uv-managed Python, then run `agyswap menubar` to open the foreground monitor. From a checkout, use `uv tool install --managed-python '.[menubar]'`. To install from Git, use:
+
+```sh
+uv tool install --managed-python 'plana-agyswap[menubar] @ git+https://github.com/Plana-Solutions/agy-swap.git@antigravity-profiles'
+```
+
+The menu shows usage, lets you pick an account or rotate to the next enabled one, and opens sign-in in Terminal.
 
 ## Profiles and sign-ins
 

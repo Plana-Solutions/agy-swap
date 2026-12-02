@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import cli
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core import cli
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 
 def _run(argv: list[str], capsys) -> tuple[int, str, str]:
@@ -380,11 +380,11 @@ class TestConfigMisc:
                 captured["settings"] = settings
 
             def tick(self):
-                from claude_swap.autoswitch import TickOutcome
+                from agy_swap._core.autoswitch import TickOutcome
 
                 return TickOutcome.NO_ACTION
 
-        with patch("claude_swap.autoswitch.AutoSwitchEngine", FakeEngine), \
+        with patch("agy_swap._core.autoswitch.AutoSwitchEngine", FakeEngine), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "auto", "--once"]):
             with pytest.raises(SystemExit):
@@ -434,11 +434,11 @@ class TestWeeklyThresholdConfig:
                 captured["settings"] = settings
 
             def tick(self):
-                from claude_swap.autoswitch import TickOutcome
+                from agy_swap._core.autoswitch import TickOutcome
 
                 return TickOutcome.NO_ACTION
 
-        with patch("claude_swap.autoswitch.AutoSwitchEngine", FakeEngine), \
+        with patch("agy_swap._core.autoswitch.AutoSwitchEngine", FakeEngine), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "auto", "--once"]):
             with pytest.raises(SystemExit):

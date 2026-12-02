@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import time
 
-from claude_swap import list_view, printer
-from claude_swap.usage_rows import build_usage_rows, row_body
-from claude_swap.usage_store import STALE_OK_S
+from agy_swap._core import list_view, printer
+from agy_swap._core.usage_rows import build_usage_rows, row_body
+from agy_swap._core.usage_store import STALE_OK_S
 
 from agy_swap.accounts import Account
 from agy_swap.collection import usage_entry

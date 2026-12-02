@@ -10,12 +10,20 @@ import json
 import subprocess
 import sys
 import time
+from importlib.metadata import distribution
 from pathlib import Path
 
 import pytest
 
 from agy_swap import accounts, cli, profiles
 from agy_swap.collection import AgySwitcher, collect, usage_entry
+
+
+def test_distribution_exports_only_agyswap():
+    package = distribution("plana-agyswap")
+    commands = {entry.name: entry.value for entry in package.entry_points
+                if entry.group == "console_scripts"}
+    assert commands == {"agyswap": "agy_swap.cli:entry"}
 
 SIGNED_IN_USAGE = json.dumps({
     "status": "SUCCESS",
@@ -475,7 +483,7 @@ def test_watch_and_list_share_quota_cache_and_manual_refresh(home, monkeypatch):
 
 
 def test_relogin_invalidates_an_open_watch_snapshot(home, monkeypatch):
-    from claude_swap.snapshot_source import SnapshotSource
+    from agy_swap._core.snapshot_source import SnapshotSource
 
     profiles.create_profile("work")
     monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
@@ -510,8 +518,8 @@ def test_terminal_list_uses_cswap_bars(home, monkeypatch, capsys):
 
 @pytest.mark.asyncio
 async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
-    from claude_swap.tui.dashboard import WatchScreen
-    from claude_swap.tui.widgets import AccountCard
+    from agy_swap._core.tui.dashboard import WatchScreen
+    from agy_swap._core.tui.widgets import AccountCard
     from agy_swap.tui import AgySwapApp
 
     profiles.create_profile("work")
@@ -557,10 +565,10 @@ async def test_open_dashboard_menu_keeps_the_displayed_profile_after_a_move(home
         assert not accounts.resolve("work").disabled
 
 
-def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch):
+def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    from claude_swap import menubar
+    from agy_swap._core import menubar
 
     profiles.create_profile("work")
     profiles.create_profile("personal")
@@ -601,9 +609,13 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch):
         NSApplication=SimpleNamespace(sharedApplication=lambda: SimpleNamespace(setActivationPolicy_=lambda _: None)),
         NSApplicationActivationPolicyAccessory=1,
     ))
+    monkeypatch.setitem(sys.modules, "agy_swap._core.update_check", None)
+    monkeypatch.setattr(sys, "_framework", "Python", raising=False)
+    monkeypatch.setattr(menubar.platform, "mac_ver", lambda: ("26.0", (), ""))
     monkeypatch.setattr(menubar, "threading", SimpleNamespace(Thread=DirectThread, Lock=menubar.threading.Lock))
     assert menubar.run(AgySwitcher(), manual_program=[sys.executable, "-m", "agy_swap"],
                       state_path=profiles.state_path(), app_name="agyswap") == 0
+    assert "plana-agyswap[menubar]" in capsys.readouterr().err
     menu = menus[0]
     items = {item.title: item for item in menu.menu if item is not None}
     assert any("Gemini · 5-hour 48%" in item for item in items)

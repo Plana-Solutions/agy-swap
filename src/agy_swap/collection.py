@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import time
 
-from claude_swap.oauth import window_reset_passed
-from claude_swap.models import AccountSnapshot, AccountsSnapshot
-from claude_swap.usage_store import UsageEntry
+from agy_swap._core.oauth import window_reset_passed
+from agy_swap._core.models import AccountSnapshot, AccountsSnapshot
+from agy_swap._core.usage_store import UsageEntry
 
 from agy_swap import accounts, profiles
 from agy_swap.profiles import AgySwapError, UsageReading

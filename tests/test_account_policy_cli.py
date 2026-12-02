@@ -23,8 +23,8 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import cli
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core import cli
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 from tests.test_account_policy_store import PolicyStoreBase
 
@@ -48,7 +48,7 @@ class PolicyCliBase(PolicyStoreBase):
         """Drive a full `cswap ...` argv through `main()`'s dispatch."""
         with patch.object(sys, "argv", ["claude-swap", *argv]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
     @staticmethod

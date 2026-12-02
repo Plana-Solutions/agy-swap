@@ -11,14 +11,13 @@ import json
 import sys
 import time
 from datetime import datetime, timezone
-from importlib.metadata import version
 
-from agy_swap import accounts, profiles
+from agy_swap import __version__, accounts, profiles
 from agy_swap.collection import AgySwitcher, collect
 from agy_swap.profiles import AgySwapError, UsageReading
-from claude_swap import printer
-from claude_swap.exceptions import ClaudeSwitchError
-from claude_swap.mappings import normalize_path
+from agy_swap._core import printer
+from agy_swap._core.exceptions import ClaudeSwitchError
+from agy_swap._core.mappings import normalize_path
 
 
 def _format_reset(iso: str | None, now: datetime | None = None) -> str:
@@ -94,8 +93,8 @@ def cmd_switch(ns) -> int:
 
 
 def cmd_list(ns) -> int:
-    from claude_swap.appearance import cli_theme
-    from claude_swap.settings import load_ui_settings
+    from agy_swap._core.appearance import cli_theme
+    from agy_swap._core.settings import load_ui_settings
     from agy_swap.views import show_accounts
 
     state = profiles.load_state()
@@ -229,14 +228,14 @@ def cmd_dashboard(ns) -> int:
 def cmd_menubar(ns) -> int:
     if sys.platform != "darwin":
         raise AgySwapError("the menu bar is available on macOS")
-    from claude_swap.menubar import run
+    from agy_swap._core.menubar import run
 
     return run(AgySwitcher(), manual_program=[sys.executable, "-m", "agy_swap"],
                state_path=profiles.state_path(), app_name="agyswap")
 
 
 def cmd_config(ns) -> int:
-    from claude_swap.settings import load_ui_settings, set_setting, unset_setting
+    from agy_swap._core.settings import load_ui_settings, set_setting, unset_setting
 
     root = profiles.root_dir()
     key = "ui.theme"
@@ -254,7 +253,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="agyswap",
         description="Keep several Google accounts signed in to the Antigravity CLI (agy).",
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {version('claude-swap')}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("login", aliases=["add"], help="sign in to a new account or an existing slot")

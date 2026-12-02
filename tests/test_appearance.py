@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from claude_swap import appearance
+from agy_swap._core import appearance
 
 
 class TestParseOsc11:

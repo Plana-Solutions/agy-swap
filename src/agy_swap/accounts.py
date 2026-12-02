@@ -13,8 +13,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
-from claude_swap.mappings import MappingStore
-from claude_swap.models import normalize_alias
+from agy_swap._core.mappings import MappingStore
+from agy_swap._core.models import normalize_alias
 
 from agy_swap import profiles
 from agy_swap.profiles import AgySwapError

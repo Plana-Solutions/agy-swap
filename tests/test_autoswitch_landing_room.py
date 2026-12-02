@@ -22,7 +22,7 @@ Two separate faults:
 
 from __future__ import annotations
 
-from claude_swap.autoswitch import NoSwitchEvent, SwitchEvent, TickOutcome
+from agy_swap._core.autoswitch import NoSwitchEvent, SwitchEvent, TickOutcome
 from tests.test_autoswitch import _R_LATER, _R_LATEST, _R_SOON, EngineHarness, _usage7
 
 

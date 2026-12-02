@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from claude_swap.exceptions import ConfigError
-from claude_swap.settings import (
+from agy_swap._core.exceptions import ConfigError
+from agy_swap._core.settings import (
     SETTING_SPECS,
     atomic_write_json,
     AutoSwitchSettings,

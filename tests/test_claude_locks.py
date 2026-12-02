@@ -15,15 +15,15 @@ import pytest
 
 from tests.conftest import _advancing_clock, _thread_scoped_sleep, _crossing_clock
 
-from claude_swap import claude_locks
-from claude_swap.claude_locks import (
+from agy_swap._core import claude_locks
+from agy_swap._core.claude_locks import (
     claude_config_lock,
     claude_credentials_lock,
     config_lock_dir,
     credentials_lock_dir,
     proper_lockfile,
 )
-from claude_swap.exceptions import ClaudeCodeLockTimeout
+from agy_swap._core.exceptions import ClaudeCodeLockTimeout
 
 
 def _assert_backed_off(slept, budget, *, least=3, remainder=0.05, what="clamp"):
