@@ -240,7 +240,7 @@ cswap purge                     # Remove all claude-swap data
 
 The original flag spellings (`cswap --switch`, `cswap --list`, ...) keep working.
 
-For Google Antigravity CLI accounts and quota, use [`agyswap`](docs/antigravity.md) with `agy` 1.5.22 or later.
+For Google Antigravity, [`agyswap`](docs/antigravity.md) offers the same numbered account slots, quota bars, and terminal dashboard with `agy` 1.5.22 or later.
 
 ## Tips
 

@@ -34,6 +34,8 @@ class CswapApp(App):
 
     TITLE = "claude-swap"
     CSS_PATH = "cswap.tcss"
+    DASHBOARD_SCREEN = DashboardScreen
+    SIGNIN_COMMAND = "cswap login"
     # No command palette: actions live in the dashboard's nested menu, in
     # their own context — not in a global searchable list.
     ENABLE_COMMAND_PALETTE = False
@@ -94,7 +96,7 @@ class CswapApp(App):
         # We own the theme; $TEXTUAL_THEME is intentionally not honoured.
         self.theme = f"cswap-{resolved}"
         printer.set_theme(resolved)
-        self.push_screen(DashboardScreen())
+        self.push_screen(self.DASHBOARD_SCREEN())
         if self._start == "watch":
             # Stacked over the dashboard so Esc lands there, not on exit.
             self.push_screen(WatchScreen())
@@ -387,7 +389,7 @@ class CswapApp(App):
                 result = run_action(self.switcher.login_account)
         except SuspendNotSupported:
             self.notify(
-                "This terminal cannot be handed over. Run: cswap login",
+                f"This terminal cannot be handed over. Run: {self.SIGNIN_COMMAND}",
                 severity="warning",
             )
             return

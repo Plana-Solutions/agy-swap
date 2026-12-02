@@ -1,0 +1,123 @@
+"""Present agy's own quota readings through cswap's snapshot and poll primitives."""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from claude_swap.oauth import window_reset_passed
+from claude_swap.models import AccountSnapshot, AccountsSnapshot
+from claude_swap.usage_store import UsageEntry
+
+from agy_swap import accounts, profiles
+from agy_swap.profiles import AgySwapError, UsageReading
+
+
+def collect(names: list[str], *, refresh: bool = False, store_only: bool = False,
+            keep_last_good: bool = True) -> dict[str, UsageReading]:
+    readings = {}
+    for name in names:
+        reading = profiles.usage_for(name, refresh=refresh, store_only=store_only,
+                                     keep_last_good=keep_last_good)
+        if reading is not None:
+            readings[name] = reading
+    return readings
+
+
+def usage_entry(reading: UsageReading | None, number: int, now: float) -> UsageEntry:
+    if reading is None:
+        return UsageEntry()
+    if reading.status == "signed_out":
+        return UsageEntry(sentinel=f"not signed in — run: agyswap login {number}", fetched_at=reading.checked_at)
+    if reading.status != "ok":
+        return UsageEntry(last_error=reading.message)
+    scoped = []
+    counts = []
+    summary = {}
+    for window in reading.windows:
+        row = {"name": window.label, "resets_at": window.resets_at}
+        if window.remaining_percent is None:
+            if window.remaining_amount is not None:
+                counts.append({**row, "remaining": window.remaining_amount})
+            continue
+        row = {**row, "pct": round(100 - window.remaining_percent, 1), "show_pace": False}
+        scoped.append(row)
+        kind = {"5h": "five_hour", "weekly": "seven_day"}.get(window.window)
+        if kind is not None:
+            previous = summary.get(kind)
+            rank = (not window_reset_passed(row, now), row["pct"])
+            if previous is None or rank > (not window_reset_passed(previous, now), previous["pct"]):
+                summary[kind] = row
+    return UsageEntry(
+        last_good={"scoped": scoped, "counts": counts, "summary": summary},
+        fetched_at=reading.checked_at,
+        age_s=max(0.0, now - reading.checked_at),
+    )
+
+
+class AgySwitcher:
+    """The account and snapshot operations used by the shared dashboard."""
+
+    _logger = logging.getLogger("agy-swap")
+
+    @property
+    def backup_dir(self):
+        return profiles.root_dir()
+
+    def accounts_snapshot(self, *, fetch: set[str] | None = None) -> AccountsSnapshot:
+        state = profiles.load_state()
+        roster = accounts.roster(state)
+        readings = collect([account.name for account in roster], store_only=fetch is not None)
+        latest = profiles.load_state()
+        if latest != state:
+            previous = {account.name: account.instance for account in roster}
+            roster = accounts.roster(latest)
+            # A sign-in or a replacement profile can land during a slow check.
+            for account in roster:
+                if (previous.get(account.name) != account.instance or
+                        profiles.quota_epoch(account.name, state) != profiles.quota_epoch(account.name, latest)):
+                    readings.pop(account.name, None)
+            state = latest
+        default = profiles.default_profile(state)
+        now = time.time()
+        active = next((str(account.number) for account in roster if account.name == default), None)
+        return AccountsSnapshot(active, tuple(
+            AccountSnapshot(
+                number=str(account.number), email=account.label, alias=account.alias,
+                org_name="", org_uuid=account.name, is_active=account.name == default,
+                kind="oauth", switchable=True, disabled=account.disabled,
+                usage=usage_entry(readings.get(account.name), account.number, now),
+                profile_instance=account.instance, quota_epoch=profiles.quota_epoch(account.name, state),
+            )
+            for account in roster
+        ), now)
+
+    def switch_to(self, number: str, *, json_output: bool = False, profile: str | None = None,
+                  instance: str | None = None) -> dict:
+        previous, target = accounts.switch(profile or number, by_profile=profile is not None,
+                                           instance=instance)
+        return {"switched": previous != target, "to": {"number": target.number,
+                                                       "email": target.display_name},
+                "reason": f"Account {target.number} is already active"}
+
+    def switch(self, *, strategy: str | None = None) -> None:
+        accounts.switch(None)
+
+    def remove_account(self, number: str, *, assume_yes: bool = False, profile: str | None = None,
+                       instance: str | None = None) -> None:
+        if not assume_yes:
+            raise AgySwapError("confirm account removal first")
+        account = accounts.resolve(profile or number, by_profile=profile is not None, instance=instance)
+        accounts.remove(account)
+        print(f"Removed account {account.number} ({account.display_name})")
+
+    def set_account_disabled(self, number: str, value: bool, *, profile: str | None = None,
+                             instance: str | None = None) -> None:
+        account = accounts.set_disabled(profile or number, value, by_profile=profile is not None,
+                                        instance=instance)
+        print(f"{'Disabled' if value else 'Enabled'} account {account.number} ({account.display_name})")
+
+    def login_account(self) -> None:
+        code = accounts.login()
+        if code:
+            raise AgySwapError(f"agy exited with status {code}")

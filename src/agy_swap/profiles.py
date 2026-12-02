@@ -43,9 +43,12 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
+from claude_swap.exceptions import ClaudeSwitchError
 from claude_swap.fsutil import atomic_write_text, read_text_with_retry
 from claude_swap.locking import FileLock
+from claude_swap.usage_store import FetchRecord, UsageStore
 
 MIN_AGY_VERSION = (1, 5, 22)
 USAGE_TIMEOUT_SECONDS = 45
@@ -61,7 +64,7 @@ _ALTERNATE_AUTH_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH")
 _MIN_VALID_RESET = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 
-class AgySwapError(Exception):
+class AgySwapError(ClaudeSwitchError):
     """A user-facing failure: bad name, missing profile, agy not found."""
 
 
@@ -79,6 +82,10 @@ def profiles_dir() -> Path:
 
 def state_path() -> Path:
     return root_dir() / "state.json"
+
+
+def state_lock() -> FileLock:
+    return FileLock(root_dir() / "state.lock")
 
 
 def validate_name(name: str) -> str:
@@ -113,6 +120,19 @@ def require_profile(name: str) -> Path:
     if not path.is_dir():
         raise AgySwapError(f"no profile named {name!r}; create it with: agyswap login {name}")
     return path
+
+
+def profile_instance(name: str, state: dict) -> str:
+    """Identity of the local profile directory, independent of its slot."""
+    info = profile_path(name).stat()
+    instances = state.get("profile_instances")
+    registered = instances.get(name, "") if isinstance(instances, dict) else ""
+    return f"{registered}:{info.st_dev}:{info.st_ino}"
+
+
+def quota_epoch(name: str, state: dict) -> str:
+    epochs = state.get("quota_epochs")
+    return epochs.get(name, "") if isinstance(epochs, dict) else ""
 
 
 def find_agy() -> str:
@@ -352,7 +372,7 @@ def default_profile(state: dict | None = None) -> str | None:
 
 
 def set_default(name: str) -> None:
-    with FileLock(root_dir() / "state.lock"):
+    with state_lock():
         require_profile(name)
         state = load_state()
         state["default"] = name
@@ -361,13 +381,30 @@ def set_default(name: str) -> None:
 
 def cached_usage(name: str, state: dict | None = None) -> UsageReading | None:
     state = load_state() if state is None else state
-    raw = _usage_state(state).get(name)
+    try:
+        instance = profile_instance(name, state)
+    except FileNotFoundError:
+        return None
+    entry = quota_store().entries({name: (name, instance)})[name]
+    return _reading(entry.last_good) or _legacy_usage(name, state)
+
+
+def _reading(raw: object) -> UsageReading | None:
     if not isinstance(raw, dict):
         return None
     try:
         return UsageReading.from_dict(raw)
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _legacy_usage(name: str, state: dict | None = None) -> UsageReading | None:
+    state = load_state() if state is None else state
+    return _reading(_usage_state(state).get(name))
+
+
+def quota_store() -> UsageStore:
+    return UsageStore(root_dir() / "cache", clock=time.time)
 
 
 def _usage_state(state: dict) -> dict:
@@ -377,52 +414,102 @@ def _usage_state(state: dict) -> dict:
     return usage
 
 
-def clear_usage(name: str) -> None:
-    with FileLock(root_dir() / "state.lock"):
+def clear_usage(name: str, *, expected_instance: str | None = None) -> None:
+    with state_lock():
         state = load_state()
-        usage = _usage_state(state)
-        if name in usage:
-            del usage[name]
-            save_state(state)
+        try:
+            instance = profile_instance(name, state)
+        except FileNotFoundError:
+            return
+        if expected_instance is not None and expected_instance != instance:
+            return
+        quota_store().discard(name, (name, instance), keep_claim=True)
+        _usage_state(state).pop(name, None)
+        state.setdefault("quota_epochs", {})[name] = uuid4().hex
+        save_state(state)
 
 
-def usage_for(name: str, agy: str, *, refresh: bool = False, runner=None) -> UsageReading:
-    """The profile's quota: the cached reading if it is fresh, otherwise a new ``agy usage`` run."""
-    cached = cached_usage(name)
-    if (
-        not refresh
-        and cached is not None
-        and cached.status == "ok"
-        and 0 <= time.time() - cached.checked_at < USAGE_CACHE_SECONDS
-    ):
+def usage_for(name: str, agy: str | None = None, *, refresh: bool = False,
+              runner=None, store_only: bool = False, keep_last_good: bool = False) -> UsageReading | None:
+    """Read the shared quota cache or claim a new official CLI check."""
+    store = quota_store()
+    with state_lock():
+        state = load_state()
+        try:
+            instance = profile_instance(name, state)
+        except FileNotFoundError:
+            return None
+        identities = {name: (name, instance)}
+        epoch = quota_epoch(name, state)
+        entry = store.entries(identities)[name]
+        cached = _reading(entry.last_good) or _legacy_usage(name, state)
+        now = time.time()
+        if not refresh and cached is not None and 0 <= now - cached.checked_at < USAGE_CACHE_SECONDS:
+            return cached
+        claims = {} if store_only else store.reserve(
+            [name], identities, respect_plans=False, repair_overslept=True, force=refresh,
+        )
+        if not claims:
+            if entry.last_error and (cached is None or (refresh and not keep_last_good)):
+                return UsageReading("error", now, message=entry.last_error)
+            return cached
+    try:
+        agy = agy if agy is not None else find_agy()
+    except AgySwapError as exc:
+        reading = UsageReading("error", now, message=str(exc))
+    else:
+        reading = fetch_usage(name, agy, runner)
+    # A confirmed sign-out supersedes the last successful quota measurement.
+    outcome = (FetchRecord(error=reading.message or "quota unavailable")
+               if reading.status == "error" else FetchRecord(usage=reading.to_dict()))
+    with state_lock():
+        current_state = load_state()
+        try:
+            same_profile = profile_instance(name, current_state) == instance
+        except FileNotFoundError:
+            same_profile = False
+        outdated = not same_profile or quota_epoch(name, current_state) != epoch
+        if outdated:
+            # Release the lease without publishing data for the previous sign-in.
+            outcome = FetchRecord(sentinel="sign-in changed")
+        accepted = store.record({name: outcome}, identities, claims,
+                                plans={name: (time.time() + USAGE_CACHE_SECONDS, USAGE_CACHE_SECONDS)})
+    if outdated or name not in accepted:
+        return cached_usage(name)
+    if keep_last_good and reading.status == "error" and cached is not None and cached.status == "ok":
         return cached
-    reading = fetch_usage(name, agy, runner)
-    if reading.status == "error":
-        return reading
-    # Remember a confirmed sign-out so an older in-flight success cannot be reused.
-    with FileLock(root_dir() / "state.lock"):
-        state = load_state()
-        latest = cached_usage(name, state)
-        if profile_path(name).is_dir() and (latest is None or latest.checked_at <= reading.checked_at):
-            _usage_state(state)[name] = reading.to_dict()
-            save_state(state)
     return reading
 
 
-def create_profile(name: str) -> Path:
+def create_profile(name: str, state: dict | None = None) -> Path:
     path = profile_path(name)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name != "nt":
         os.chmod(path, 0o700)
+    if state is not None:
+        state.setdefault("profile_instances", {})[name] = uuid4().hex
     return path
 
 
 def remove_profile(name: str) -> None:
-    with FileLock(root_dir() / "state.lock"):
-        path = require_profile(name)
-        shutil.rmtree(path)
-        state = load_state()
-        _usage_state(state).pop(name, None)
-        if state.get("default") == name:
-            state.pop("default", None)
-        save_state(state)
+    with state_lock():
+        delete_profile(name, load_state())
+
+
+def delete_profile(name: str, state: dict) -> None:
+    """Delete a profile and its metadata while the caller owns the state lock."""
+    path = require_profile(name)
+    identity = (name, profile_instance(name, state))
+    store = quota_store()
+    if store.entries({name: identity})[name].claimed(time.time()):
+        raise AgySwapError("a quota check is running for this profile; retry once it finishes")
+    shutil.rmtree(path)
+    _usage_state(state).pop(name, None)
+    for field in ("accounts", "profile_instances", "quota_epochs"):
+        rows = state.get(field)
+        if isinstance(rows, dict):
+            rows.pop(name, None)
+    if state.get("default") == name:
+        state.pop("default", None)
+    save_state(state)
+    store.discard(name, identity)

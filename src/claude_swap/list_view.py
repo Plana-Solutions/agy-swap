@@ -185,9 +185,10 @@ def _append_tail(text: Text, row: UsageRow, palette: Palette, stale: bool) -> No
             text.append(f"   until {clock:<12}  ", style=palette.muted)
             text.append(f"in {countdown}", style="dim")
         return
-    text.append(
-        pct_text(row), style=pct_style if row.pct is not None else palette.muted
-    )
+    if row.kind == "count":
+        text.append(row.amounts or "", style=palette.muted)
+    else:
+        text.append(pct_text(row), style=pct_style if row.pct is not None else palette.muted)
     if row.kind == "passed":
         clock = row.reset[1] if row.reset else ""
         text.append(f"   {'reset':<6} {clock}", style=palette.muted)
@@ -219,15 +220,18 @@ def usage_row_text(row: UsageRow, layout: BarLayout, *, stale: bool = False) -> 
     palette = layout.palette
     text = Text()
     text.append(f"{row.label + ':':<{layout.label_width + 1}} ", style=palette.muted)
-    text.append(
-        bar_cells(
-            row.pct,
-            layout.bar_width,
-            stale=stale,
-            threshold=switch_line(row.label, layout.threshold, layout.weekly_threshold),
-            palette=palette,
+    if row.kind == "count":
+        text.append(" " * layout.bar_width)
+    else:
+        text.append(
+            bar_cells(
+                row.pct,
+                layout.bar_width,
+                stale=stale,
+                threshold=switch_line(row.label, layout.threshold, layout.weekly_threshold),
+                palette=palette,
+            )
         )
-    )
     text.append(" ")
     _append_tail(text, row, palette, stale)
     return text

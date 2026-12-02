@@ -37,7 +37,7 @@ It works on the same files and Keychain items Claude Code uses, and takes Claude
 - `process_detection.py`: finds running Claude Code instances. `spawn.py`: runs helper processes without `fork()`.
 - `fsutil.py`: atomic writes and link helpers. It imports nothing from the package.
 
-`agy_swap` backs the separate `agyswap` command. Its CLI delegates sign-in, session launch, and quota queries to the Antigravity CLI through `agy_swap.profiles`. It uses `fsutil.py` and `locking.py` for local default and quota state. See the [Antigravity CLI account guide](antigravity.md).
+`agy_swap` backs the separate `agyswap` command. `accounts.py` owns slot metadata, uses `MappingStore` for directory assignments, and launches sign-ins and sessions through `agy`. `profiles.py` owns process configuration and collects official `agy usage` readings through `UsageStore`. `collection.py` adapts those readings into the shared `AccountsSnapshot`. The CLI, Textual dashboard, and macOS menu bar reuse the `claude_swap` surfaces. See the [Antigravity CLI account guide](antigravity.md).
 
 ## Finding things in `switcher.py`
 

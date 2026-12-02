@@ -1017,6 +1017,20 @@ class UsageStore:
 
     # -- writes ---------------------------------------------------------------
 
+    def discard(self, num: str, identity: Identity, *, keep_claim: bool = False) -> None:
+        """Forget a row, optionally preserving its lease for a caller fencing the result."""
+        with self._lock():
+            rows = self._read_rows()
+            row = rows.get(num)
+            if not isinstance(row, dict) or not self._matches(row, identity):
+                return
+            if keep_claim and row.get("claimId") is not None:
+                rows[num] = dict(self._fresh_row(identity), claimId=row.get("claimId"),
+                                 claimUntil=row.get("claimUntil"), lastAttemptAt=row.get("lastAttemptAt"))
+            else:
+                del rows[num]
+            self._write_rows(rows)
+
     def _mutate(
         self,
         identities: dict[str, Identity],
@@ -1062,6 +1076,7 @@ class UsageStore:
         respect_plans: bool,
         repair_overslept: bool = False,
         struck_ok: Iterable[str] = (),
+        force: bool = False,
     ) -> dict[str, str]:
         """Atomically win the right to fetch: re-check eligibility and stamp
         a bounded lease in one locked pass, returning slot → fencing id.
@@ -1091,6 +1106,9 @@ class UsageStore:
         and will save it before it fetches. Every other gate still applies,
         so the attempt is paced like any fetch, and the strike itself is left
         for the outcome to clear.
+
+        ``force`` skips freshness and poll-plan gates for an explicit refresh.
+        Backoff, holds and in-flight leases still apply.
         """
         nums = list(nums)
         if not nums:
@@ -1113,6 +1131,7 @@ class UsageStore:
                         respect_plans,
                         repair_overslept,
                         struck_ok=num in struck_ok,
+                        force=force,
                     ):
                         continue
                 claim_id = uuid.uuid4().hex
@@ -1388,6 +1407,7 @@ def _row_eligible(
     repair_overslept: bool = False,
     *,
     struck_ok: bool = False,
+    force: bool = False,
 ) -> bool:
     """Fetch eligibility of a stored row, evaluated under the write lock
     (see :meth:`UsageStore.reserve` for the two caller modes and
@@ -1406,6 +1426,8 @@ def _row_eligible(
         now,
     ):
         return False
+    if force:
+        return True
     fetched_at = _num_or_none(row.get("fetchedAt"))
     stale = fetched_at is None or (now - fetched_at) > SERVE_TTL_S
     next_poll_at = _num_or_none(row.get("nextPollAt"))

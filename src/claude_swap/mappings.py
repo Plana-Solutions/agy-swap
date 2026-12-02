@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from claude_swap.fsutil import atomic_write_text
@@ -97,21 +98,22 @@ class MappingStore:
             self._write(mappings)
         return len(doomed)
 
-    def resolve(self, cwd: str | Path) -> tuple[str, dict] | None:
+    def resolve(self, cwd: str | Path, *, eligible: Callable[[dict], bool] | None = None) -> tuple[str, dict] | None:
         """Return (key, entry) of the longest mapped ancestor of ``cwd``.
 
         A mapping matches when its directory equals ``cwd`` or is an ancestor
         of it. The most specific (longest path) match wins, so nested folders
         inherit the closest mapping. All candidates lie on the single
         root→cwd chain, so the longest key string is the deepest match.
+        ``eligible`` can skip a binding whose account identity is no longer live.
         """
         target = Path(normalize_path(cwd))
         best: tuple[str, dict] | None = None
         best_len = -1
         for key, entry in self.load().items():
             candidate = Path(key)
-            if candidate == target or candidate in target.parents:
-                if len(key) > best_len:
+            if (candidate == target or candidate in target.parents) and len(key) > best_len:
+                if eligible is None or eligible(entry):
                     best = (key, entry)
                     best_len = len(key)
         return best

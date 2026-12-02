@@ -261,6 +261,10 @@ class AccountSnapshot:
     # unreadable; see oauth.login_expires_at_epoch. Feeds the "re-login in
     # 5d 12h" note every account view shows while the login is due.
     login_expires_at: float | None = None
+    # Providers backed by profile directories can keep display actions tied to
+    # the directory instance and invalidate quota independently after sign-in.
+    profile_instance: str = ""
+    quota_epoch: str = ""
 
     @property
     def display_tag(self) -> str:

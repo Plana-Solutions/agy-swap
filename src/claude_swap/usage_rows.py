@@ -17,7 +17,7 @@ from typing import Literal
 
 from claude_swap import oauth, pace
 
-RowKind = Literal["spend", "window", "passed", "rejected"]
+RowKind = Literal["spend", "window", "passed", "rejected", "count"]
 
 
 @dataclass(frozen=True)
@@ -112,8 +112,16 @@ def build_usage_rows(usage: dict, fetched_at: float | None = None) -> list[Usage
             continue
         # Per-model weekly limits (e.g. Fable). Flag ones at/over the limit so a
         # maxed model, the usual reason to switch, stands out.
-        marker = "  (!)" if w["pct"] >= 100 else _pace_marker(w, fetched_at)
+        marker = "  (!)" if w["pct"] >= 100 else ""
+        if not marker and w.get("show_pace", True):
+            marker = _pace_marker(w, fetched_at)
         rows.append(_window_row(w["name"], w, w["pct"], marker, now))
+    for w in usage.get("counts") or []:
+        if oauth.window_reset_passed(w):
+            rows.append(_passed_row(w["name"], w))
+            continue
+        rows.append(UsageRow(w["name"], "count", None, oauth.fresh_reset_strings(w),
+                             amounts=f"{w['remaining']:,} left"))
     rejected = usage.get("rejected")
     if isinstance(rejected, dict):
         # A refused header probe (setup-tokens): at its limit until it ends.
@@ -150,6 +158,9 @@ def row_body(row: UsageRow) -> str:
         return f"rejected   until {row.reset[1]:<12}  in {row.reset[0]}"
     if row.kind == "passed":
         return f"   ?   {'reset':<6} {row.reset[1] if row.reset else ''}"
+    if row.kind == "count":
+        countdown = f"   resets {row.reset[1]:<12}  in {row.reset[0]}" if row.reset else ""
+        return f"{row.amounts}{countdown}"
     if row.kind == "spend":
         if row.reset is None:
             return f"{pct_text(row)}   {row.amounts}"

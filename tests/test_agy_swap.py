@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from agy_swap import cli, profiles
+from agy_swap import accounts, cli, profiles
+from agy_swap.collection import AgySwitcher, collect, usage_entry
 
 SIGNED_IN_USAGE = json.dumps({
     "status": "SUCCESS",
@@ -212,10 +213,10 @@ def test_confirmed_sign_out_invalidates_previous_quota(home):
     assert profiles.usage_for("work", "agy", runner=FakeAgy()).status == "ok"
     assert profiles.usage_for("work", "agy", refresh=True, runner=signed_out).status == "signed_out"
     assert profiles.usage_for("work", "agy", runner=signed_out).status == "signed_out"
-    assert len(signed_out.usage_calls) == 2
+    assert len(signed_out.usage_calls) == 1
 
 
-def test_older_inflight_success_does_not_replace_sign_out(home, monkeypatch):
+def test_older_inflight_success_does_not_replace_quota_after_relogin(home, monkeypatch):
     profiles.create_profile("work")
     success = FakeAgy()
     signed_out = FakeAgy(usage_code=1, usage_stderr="Please sign in")
@@ -225,21 +226,25 @@ def test_older_inflight_success_does_not_replace_sign_out(home, monkeypatch):
     def run(argv, **kwargs):
         if "usage" in argv:
             monkeypatch.setattr(profiles.time, "time", lambda: now + 1)
-            profiles.usage_for("work", "agy", refresh=True, runner=signed_out)
+            profiles.clear_usage("work")
+            assert profiles.usage_for("work", "agy", refresh=True, runner=signed_out) is None
+            with pytest.raises(profiles.AgySwapError, match="quota check is running"):
+                profiles.remove_profile("work")
         return success(argv, **kwargs)
 
-    assert profiles.usage_for("work", "agy", runner=run).status == "ok"
+    assert profiles.usage_for("work", "agy", runner=run) is None
     assert profiles.usage_for("work", "agy", runner=signed_out).status == "signed_out"
-    assert len(signed_out.usage_calls) == 2
+    assert len(signed_out.usage_calls) == 1
 
 
-def test_state_never_holds_more_than_readings_and_default(home):
+def test_quota_cache_only_records_readings_and_fetch_state(home):
     profiles.create_profile("work")
     profiles.set_default("work")
     profiles.usage_for("work", "agy", runner=FakeAgy())
-    state = json.loads(profiles.state_path().read_text())
-    assert set(state) == {"default", "usage"}
-    assert set(state["usage"]["work"]) == {"status", "checked_at", "windows", "message"}
+    assert profiles.load_state() == {"default": "work"}
+    identity = ("work", profiles.profile_instance("work", profiles.load_state()))
+    entry = profiles.quota_store().entries({"work": identity})["work"]
+    assert set(entry.last_good) == {"status", "checked_at", "windows", "message"}
 
 
 def test_remove_profile_clears_default_and_cache(home):
@@ -249,7 +254,16 @@ def test_remove_profile_clears_default_and_cache(home):
     profiles.remove_profile("work")
     assert profiles.list_profiles() == []
     assert profiles.default_profile() is None
-    assert "work" not in profiles.load_state().get("usage", {})
+    assert profiles.cached_usage("work") is None
+
+
+def test_existing_quota_cache_survives_upgrade(home):
+    profiles.create_profile("work")
+    runner = FakeAgy()
+    legacy = profiles.fetch_usage("work", "agy", runner).to_dict()
+    profiles.save_state({"default": "work", "usage": {"work": legacy}})
+    assert profiles.usage_for("work", "agy", runner=runner).to_dict() == legacy
+    assert len(runner.usage_calls) == 1
 
 
 def test_cli_list_json(home, monkeypatch, capsys):
@@ -270,8 +284,8 @@ def test_cli_list_text(home, monkeypatch, capsys):
     monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
     assert cli.main(["list"]) == 0
     out = capsys.readouterr().out
-    assert "* work" in out
-    assert "Gemini · 5-hour" in out and "52.0% left" in out
+    assert "1  work  [ACTIVE]" in out
+    assert "Gemini · 5-hour" in out and "48%" in out
 
 
 def test_cli_run_passes_arguments_to_agy_in_the_profile(home, monkeypatch):
@@ -283,10 +297,12 @@ def test_cli_run_passes_arguments_to_agy_in_the_profile(home, monkeypatch):
         seen["argv"], seen["env"] = argv, env
         return 7
 
-    monkeypatch.setattr(cli.subprocess, "call", call)
+    monkeypatch.setattr(accounts.subprocess, "call", call)
     assert cli.main(["run", "--", "-p", "hello"]) == 7
     assert seen["argv"] == [sys.executable, "--app_data_dir=agy-swap/profiles/work", "-p", "hello"]
     assert seen["env"]["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] == "1"
+    assert cli.main(["run", "--profile", "work", "usage", "--json"]) == 7
+    assert seen["argv"][1:] == ["--app_data_dir=agy-swap/profiles/work", "usage", "--json"]
 
 
 def test_cli_run_unknown_profile_fails(home, capsys):
@@ -304,7 +320,7 @@ def test_cli_run_rejects_an_agy_data_directory_override(home, capsys):
 def test_cli_login_clears_the_previous_reading(home, monkeypatch):
     profiles.create_profile("work")
     profiles.usage_for("work", "agy", runner=FakeAgy())
-    monkeypatch.setattr(cli.subprocess, "call", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(accounts.subprocess, "call", lambda *args, **kwargs: 0)
     assert cli.main(["login", "work"]) == 0
     assert profiles.default_profile() == "work"
     assert profiles.cached_usage("work") is None
@@ -324,6 +340,284 @@ def test_cli_remove_requires_yes_without_a_terminal(home, monkeypatch):
     assert profiles.list_profiles() == ["work"]
     assert cli.main(["remove", "work", "--yes"]) == 0
     assert profiles.list_profiles() == []
+
+
+def test_numbered_accounts_keep_their_profiles_when_switched_or_moved(home, monkeypatch, capsys):
+    opened = []
+
+    def launch(argv, env):
+        opened.append(argv[1:])
+        return 0
+
+    monkeypatch.setattr(accounts.subprocess, "call", launch)
+    assert cli.main(["login", "--alias", "work", "--email", "work@example.com"]) == 0
+    assert cli.main(["login", "--alias", "personal", "--slot", "3"]) == 0
+    work = accounts.resolve("work").name
+    personal = accounts.resolve("personal").name
+    assert work != personal
+    assert cli.main(["switch", "3"]) == 0
+    assert profiles.default_profile() == personal
+    assert cli.main(["swap", "work@example.com", "personal"]) == 0
+    assert cli.main(["move", "work", "2"]) == 0
+    assert accounts.resolve("2").name == work
+    assert accounts.resolve("1").name == personal
+    assert cli.main(["disable", "personal"]) == 0
+    assert cli.main(["switch"]) == 0
+    assert profiles.default_profile() == work
+    assert cli.main(["run", "personal", "--", "--resume"]) == 0
+    assert opened[-1] == [f"--app_data_dir=agy-swap/profiles/{personal}", "--resume"]
+    capsys.readouterr()
+    assert cli.main(["status", "--no-usage", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["active"] == 2 and status["account"]["alias"] == "work"
+
+
+def test_legacy_named_profiles_keep_slots_and_directory_bindings(home, monkeypatch):
+    profiles.create_profile("personal")
+    profiles.create_profile("work")
+    folder = home / "project"
+    child = folder / "subdir"
+    child.mkdir(parents=True)
+    assert cli.main(["map", "work", str(folder)]) == 0
+    assert cli.main(["remove", "1", "--yes"]) == 0
+    assert accounts.resolve("2").name == "work"
+    assert cli.main(["move", "2", "4"]) == 0
+    monkeypatch.chdir(child)
+    assert accounts.run_account(None).number == 4
+    assert cli.main(["remove", "4", "--yes"]) == 0
+    assert accounts.mapping_store().all() == {}
+
+
+def test_legacy_numeric_name_must_be_disambiguated_before_removal(home, capsys):
+    profiles.create_profile("2")
+    profiles.create_profile("work")
+    assert cli.main(["remove", "2", "--yes"]) == 2
+    assert "use slot:2 or profile:2" in capsys.readouterr().err
+    assert profiles.list_profiles() == ["2", "work"]
+    assert cli.main(["remove", "profile:2", "--yes"]) == 0
+    assert accounts.resolve("slot:2").name == "work"
+
+
+def test_stale_removal_cannot_delete_a_replacement_profile(home):
+    first = accounts.prepare_login("work", None, None, "old@example.com")
+    accounts.remove(first)
+    replacement = accounts.prepare_login("work", None, None, "new@example.com")
+    with pytest.raises(profiles.AgySwapError, match="profile changed"):
+        accounts.remove(first)
+    assert accounts.resolve("new@example.com") == replacement
+    assert profiles.profile_path("work").is_dir()
+
+
+def test_quota_check_and_profile_removal_exclude_each_other(home):
+    account = accounts.prepare_login("work", None, None)
+    fake = FakeAgy()
+
+    def run(argv, **kwargs):
+        if "usage" in argv:
+            with pytest.raises(profiles.AgySwapError, match="quota check is running"):
+                accounts.remove(account)
+        return fake(argv, **kwargs)
+
+    assert profiles.usage_for("work", "agy", runner=run).status == "ok"
+    accounts.remove(account)
+    assert profiles.usage_for("work", "agy", refresh=True, runner=fake) is None
+    assert len(fake.usage_calls) == 1
+    assert not profiles.profile_path("work").exists()
+
+
+def test_failed_removal_keeps_directory_mapping(home, monkeypatch):
+    account = accounts.prepare_login("work", None, None)
+    accounts.set_mapping("work", str(home))
+
+    def fail(_path):
+        raise PermissionError("profile is in use")
+
+    monkeypatch.setattr(profiles.shutil, "rmtree", fail)
+    with pytest.raises(PermissionError):
+        accounts.remove(account)
+    assert accounts.mapping_store().get(home)["email"] == "work"
+    assert profiles.profile_path("work").is_dir()
+
+
+def test_stale_directory_binding_cannot_select_a_replacement_profile(home, monkeypatch, capsys):
+    original = accounts.prepare_login("work", None, None, "old@example.com")
+    personal = accounts.prepare_login("personal", None, None)
+    project = home / "project"
+    project.mkdir()
+    accounts.set_mapping("work", str(project))
+    accounts.set_mapping("personal", str(home))
+    (profiles.root_dir() / "cache").touch()
+    with pytest.raises(FileExistsError):
+        accounts.remove(original)
+    assert not profiles.profile_path("work").exists()
+    replacement = accounts.prepare_login("work", None, None, "replacement@example.com")
+    accounts.switch("work")
+    monkeypatch.chdir(project)
+    assert accounts.mapping_store().get(project)["organizationUuid"] != replacement.instance
+    assert accounts.run_account(None) == personal
+    assert cli.main(["map"]) == 0
+    assert "replacement@example.com" not in capsys.readouterr().out
+
+
+def test_watch_and_list_share_quota_cache_and_manual_refresh(home, monkeypatch):
+    profiles.create_profile("work")
+    runner = FakeAgy()
+    monkeypatch.setattr(profiles.subprocess, "run", runner)
+    source = AgySwitcher()
+    assert source.accounts_snapshot(fetch=set()).accounts[0].usage.last_good is None
+    assert len(runner.usage_calls) == 0
+    assert collect(["work"])["work"].status == "ok"
+    entry = source.accounts_snapshot().accounts[0].usage
+    assert entry.last_good["scoped"][0]["pct"] == 48.0
+    assert len(runner.usage_calls) == 1
+    assert collect(["work"], refresh=True)["work"].status == "ok"
+    assert len(runner.usage_calls) == 2
+
+
+def test_relogin_invalidates_an_open_watch_snapshot(home, monkeypatch):
+    from claude_swap.snapshot_source import SnapshotSource
+
+    profiles.create_profile("work")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    source = SnapshotSource(AgySwitcher())
+    assert source.take().accounts[0].usage.last_good is not None
+    profiles.clear_usage("work")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy(usage_code=2))
+    usage = source.take().accounts[0].usage
+    assert usage.last_good is None
+    assert usage.last_error == "agy usage failed: exit code 2"
+
+
+def test_compact_summary_prefers_live_quota_windows():
+    now = time.time()
+    reading = profiles.UsageReading("ok", now, [
+        profiles.UsageWindow("expired", "Old window", "5h", 0, "2000-01-02T00:00:00Z"),
+        profiles.UsageWindow("current", "Current window", "5h", 52, "2099-01-01T00:00:00Z"),
+    ])
+    assert usage_entry(reading, 1, now).last_good["summary"]["five_hour"]["pct"] == 48
+
+
+def test_terminal_list_uses_cswap_bars(home, monkeypatch, capsys):
+    profiles.create_profile("work")
+    profiles.set_default("work")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    monkeypatch.setattr(cli.printer, "stdout_is_terminal", lambda: True)
+    assert cli.main(["list"]) == 0
+    output = capsys.readouterr().out
+    assert "├ Gemini · 5-hour" in output
+    assert "━━" in output and "48%" in output
+
+
+@pytest.mark.asyncio
+async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
+    from claude_swap.tui.dashboard import WatchScreen
+    from claude_swap.tui.widgets import AccountCard
+    from agy_swap.tui import AgySwapApp
+
+    profiles.create_profile("work")
+    profiles.create_profile("personal")
+    profiles.set_default("personal")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    app = AgySwapApp(AgySwitcher(), start="watch")
+    async with app.run_test(size=(110, 30)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert isinstance(app.screen, WatchScreen)
+        cards = list(app.screen.query(AccountCard))
+        assert len(cards) == 2
+        assert "Gemini · 5-hour" in cards[0].render().plain
+        assert "48%" in cards[0].render().plain
+        await pilot.press("s", "down", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert profiles.default_profile() == "work"
+        assert isinstance(app.screen, WatchScreen)
+
+
+@pytest.mark.asyncio
+async def test_open_dashboard_menu_keeps_the_displayed_profile_after_a_move(home, monkeypatch):
+    from agy_swap.tui import AgySwapApp
+
+    profiles.create_profile("personal")
+    profiles.create_profile("work")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    app = AgySwapApp(AgySwitcher())
+    async with app.run_test(size=(110, 30)) as pilot:
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await app.screen._dispatch("disable-menu")
+        accounts.reorder("work", "1")
+        app.request_refresh()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.snapshot.accounts[0].email == "work"
+        await pilot.press("enter")
+        await app.workers.wait_for_complete()
+        assert accounts.resolve("personal").disabled
+        assert not accounts.resolve("work").disabled
+
+
+def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch):
+    from types import SimpleNamespace
+
+    from claude_swap import menubar
+
+    profiles.create_profile("work")
+    profiles.create_profile("personal")
+    profiles.set_default("personal")
+    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    menus = []
+
+    class FakeApp:
+        def __init__(self, _name, quit_button=None):
+            self.menu = []
+
+        def run(self):
+            self.on_sync_tick(None)
+            menus.append(self)
+
+    class FakeMenuItem:
+        def __init__(self, title, callback=None):
+            self.title = title
+            self.callback = callback
+            self.items = []
+
+        def add(self, item):
+            self.items.append(item)
+
+    class DirectThread:
+        def __init__(self, target, args, daemon):
+            self.target, self.args = target, args
+
+        def start(self):
+            self.target(*self.args)
+
+    monkeypatch.setitem(sys.modules, "rumps", SimpleNamespace(
+        App=FakeApp, MenuItem=FakeMenuItem,
+        Timer=lambda *args: SimpleNamespace(start=lambda: None),
+        rumps=SimpleNamespace(NSApp=object()),
+    ))
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace(
+        NSApplication=SimpleNamespace(sharedApplication=lambda: SimpleNamespace(setActivationPolicy_=lambda _: None)),
+        NSApplicationActivationPolicyAccessory=1,
+    ))
+    monkeypatch.setattr(menubar, "threading", SimpleNamespace(Thread=DirectThread, Lock=menubar.threading.Lock))
+    assert menubar.run(AgySwitcher(), manual_program=[sys.executable, "-m", "agy_swap"],
+                      state_path=profiles.state_path(), app_name="agyswap") == 0
+    menu = menus[0]
+    items = {item.title: item for item in menu.menu if item is not None}
+    assert any("Gemini · 5-hour 48%" in item for item in items)
+    assert "48%" in menu.title
+    assert any(title.startswith("Manual switching") for title in items)
+    assert "Switch to best" not in items
+    assert [item.title for item in items["Add account"].items] == ["Sign in to another account…"]
+    items["Rotate to next"].callback(None)
+    assert profiles.default_profile() == "work"
+    work = next(item for title, item in items.items() if title.startswith("2  work"))
+    accounts.switch("personal")
+    accounts.reorder("work", "1")
+    work.callback(None)
+    assert profiles.default_profile() == "work"
 
 
 def test_format_reset():

@@ -25,7 +25,7 @@ from textual.binding import Binding
 from textual.screen import Screen
 from textual.widgets import Footer, ListView, Static
 
-from claude_swap.models import AccountsSnapshot
+from claude_swap.models import AccountSnapshot, AccountsSnapshot
 from claude_swap.tui.widgets import AccountItem, AccountsPanel, MenuItem
 
 if TYPE_CHECKING:
@@ -39,6 +39,7 @@ _BACK = ("← back", "back")
 
 
 class DashboardScreen(Screen):
+    ACCOUNTS_PANEL = AccountsPanel
     BINDINGS = [
         Binding("s", "open_switch", "Switch accounts"),
         Binding("w", "app.open_watch", "Watch"),
@@ -59,7 +60,7 @@ class DashboardScreen(Screen):
         self._menu_stack: list[tuple[str, MenuEntries]] = []
 
     def compose(self) -> ComposeResult:
-        yield AccountsPanel(id="accounts-panel")
+        yield self.ACCOUNTS_PANEL(id="accounts-panel")
         yield Static("", id="menu-title")
         yield ListView(id="menu")
         yield Footer()
@@ -98,7 +99,7 @@ class DashboardScreen(Screen):
             (
                 f"{acc.number}  {f'{acc.alias} ({acc.email})' if acc.alias else acc.email}"
                 + (f"  [{acc.display_tag}]" if self.app.tag_shown(acc) else ""),
-                f"remove:{acc.number}",
+                self._account_action_id("remove", acc),
             )
             for acc in (snap.accounts if snap else ())
         ]
@@ -115,10 +116,13 @@ class DashboardScreen(Screen):
             action = "→ enable" if acc.disabled else "→ disable"
             state = "  (disabled)" if acc.disabled else ""
             entries.append(
-                (f"{acc.number}  {name}{state}   {action}", f"disable:{acc.number}")
+                (f"{acc.number}  {name}{state}   {action}", self._account_action_id("disable", acc))
             )
         entries.append(_BACK)
         return entries
+
+    def _account_action_id(self, action: str, account: AccountSnapshot) -> str:
+        return f"{action}:{account.number}"
 
     def _theme_entries(self) -> MenuEntries:
         """dark / light / auto, with the active setting marked."""

@@ -1,21 +1,43 @@
 # Antigravity CLI accounts
 
-`agyswap` launches the [Google Antigravity CLI](https://antigravity.google/docs/cli/overview) with a separate local profile for each Google sign-in. Install `agy` 1.5.22 or newer and make it available on `PATH`. Set `AGY_SWAP_AGY` to an absolute executable path if you have a separate installation.
+`agyswap` shares `cswap`’s numbered account slots, quota bars, and interactive dashboard. Install [Google Antigravity CLI](https://antigravity.google/docs/cli/overview) 1.5.22 or newer and make it available on `PATH`. Set `AGY_SWAP_AGY` to an absolute executable path to choose a specific installation. From this checkout, install the `agyswap` and `cswap` commands with `uv tool install .`.
 
 ```bash
-agyswap login work
-agyswap login personal
-agyswap use work
+agyswap login --alias work
+agyswap login --alias personal
+agyswap list
+agyswap switch 2
+agyswap status
 agyswap run
-agyswap run --profile personal -- -p "Review the changes in this directory"
-agyswap usage work
-agyswap list --json
+agyswap run work -- --resume
+agyswap watch
 ```
 
-Complete each sign-in in Antigravity, then quit `agy`. The first profile becomes the default. `use` changes the default for later `run` and `usage` commands. Each running session keeps the profile it started with.
+Choose Google OAuth during each sign-in and quit `agy` when done. The first slot becomes active. `login ACCOUNT` opens the sign-in for an existing profile. `login --email ADDRESS` uses the address you provide as a display label and selector. Antigravity handles account selection in the browser. The `add` command also starts Antigravity sign-in.
 
-The official `agy usage --json` command reads each account's quota. `agyswap` displays the result and reuses successful readings for up to one minute. Use `--refresh` for a fresh reading or `list --no-usage` to show saved profiles without checking quota. Account selection is manual. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
+## Switch and organize accounts
 
-Profiles live under `~/.gemini/agy-swap/profiles/`. Keep these directories private. `agyswap` uses Antigravity's profile directory flag and file storage mode, which are absent from Google's public CLI reference. On Linux, signed-out `agy` 1.5.22 looked for the sign-in file in the selected profile and accessed shared settings under `~/.gemini/config/` and the OS config directory. Those shared settings include metadata used by plugins and MCP. Completed two-account sign-in and quota checks still need verification.
+- `switch ACCOUNT` selects a slot by number, alias, or email label for future `agyswap run` launches. A bare `switch` cycles through enabled slots in number order. Use `disable ACCOUNT` and `enable ACCOUNT` to control that rotation. Disabled accounts remain available for explicit selection.
+- `alias ACCOUNT ALIAS` names a slot. Use `alias ACCOUNT --unset` to clear it. `move ACCOUNT SLOT` assigns a slot number and exchanges accounts when the destination is occupied. `swap ACCOUNT ACCOUNT` exchanges two existing slots.
+- `map ACCOUNT [DIRECTORY]` makes a bare `agyswap run` choose that account in the directory and its descendants. Bindings follow the profile when slots move. Use `map` to list bindings and `unmap [DIRECTORY]` to remove one. An explicit `run ACCOUNT` takes precedence over a binding.
+- `remove ACCOUNT` deletes the local profile, its sign-in, and its mappings. Close sessions for that profile and let any quota checks finish first.
 
-Profile launches omit `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `AGY_ADC_AUTH` from the `agy` process and its child processes so that `agy` can use the profile's Google sign-in. `agyswap remove NAME` deletes the local profile and its cached reading. Close sessions for that profile and let any quota checks finish before removing it.
+Named profiles created with `login work` keep their names and sign-ins. `use ACCOUNT` and `run --profile ACCOUNT` are still accepted. Each running session keeps the profile it started with. To route bare `agy` through the selected account in a Bash or Zsh terminal, use `alias agy='agyswap run --'`.
+
+If an older profile name is numeric and matches another account's slot, use `profile:NAME` or `slot:NUMBER` to identify the account explicitly, for example `agyswap switch profile:2`.
+
+## Check quota
+
+Run `agyswap` with no arguments to open the dashboard or `agyswap watch` to open the live monitor directly. Press `s` to pick an account in either view. Theme changes apply to the CLI and dashboard. You can also set them with `agyswap config set ui.theme dark`.
+
+`list` and `status` use the same bars and reset times as `cswap` and show the percentage used for each reported quota window. Count-based quotas show the remaining count. `usage ACCOUNT` prints the remaining quota for one account. `list --json`, `status --json`, and `usage --json` provide structured output. Use `list --no-usage` to print the roster alone.
+
+Quota requests use the official `agy usage --json` command. The CLI and dashboard share cached readings and request pacing. `--refresh` requests a new reading subject to in-flight checks and retry delays. The dashboard observes usage and switching is an explicit action. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
+
+On macOS, install with `uv tool install '.[menubar]'`, then run `agyswap menubar` to open the foreground menu bar monitor. The menu shows usage, lets you pick an account or rotate to the next enabled one, and opens sign-in in Terminal.
+
+## Profiles and sign-ins
+
+Profiles live under `~/.gemini/agy-swap/profiles/`. Keep these directories private. Antigravity manages the sign-in inside each profile. The profile directory flag and file storage setting are absent from Google’s public CLI reference. On Linux, two completed sign-ins with `agy` 1.5.22 showed their own quotas in separate profiles. Antigravity also uses shared settings under `~/.gemini/config/` and the OS config directory, including metadata for plugins and MCP. Live behavior on macOS and Windows remains unverified.
+
+Profile launches omit `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `AGY_ADC_AUTH` from the `agy` process and its children to select the profile’s Google sign-in.

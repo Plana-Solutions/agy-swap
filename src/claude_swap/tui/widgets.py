@@ -144,7 +144,7 @@ def usage_rows(
             suffix = f"{suffix}  (!)" if suffix else "(!)"
             suffix_full = f"{suffix_full}  (!)" if suffix_full else "(!)"
         else:
-            marker = _pace_suffix(window, fetched_at)
+            marker = _pace_suffix(window, fetched_at) if window.get("show_pace", True) else ""
             if marker:
                 suffix = f"{suffix}  {marker}" if suffix else marker
                 suffix_full = f"{suffix_full}  {marker}" if suffix_full else marker
@@ -286,7 +286,8 @@ def account_card_text(
         return text
 
     rows = usage_rows(acc.usage.last_good, now, acc.usage.fetched_at)
-    if not rows:
+    counts = (acc.usage.last_good or {}).get("counts") or []
+    if not rows and not counts:
         text.append("\n    ")
         text.append("usage unavailable", style=palette.muted)
         if acc.usage.last_error:
@@ -298,7 +299,7 @@ def account_card_text(
         return text
 
     stale = acc.usage.age_s is not None and acc.usage.age_s > STALE_OK_S
-    label_width = max(len(label) for label, _pct, _suffix, _full in rows)
+    label_width = max((len(label) for label, _pct, _suffix, _full in rows), default=0)
     bar_width = max(BAR_MIN, min(BAR_MAX, width - 42 - label_width))
     for label, pct, suffix, suffix_full in rows:
         # everything on a row except the suffix: indent, label, bar, " NNN%"
@@ -321,6 +322,13 @@ def account_card_text(
                 palette=palette,
             )
         )
+    for window in counts:
+        if oauth.window_reset_passed(window, now):
+            remaining = _passed_reset_parts(window, now)[0]
+        else:
+            reset = data.reset_text(window, now)
+            remaining = f"{window['remaining']:,} left" + (f"  {reset}" if reset else "")
+        text.append(f"\n    {window['name']}  {remaining}", style=palette.muted)
     return text
 
 
@@ -383,8 +391,9 @@ def mini_account_text(
     fetched_at = acc.usage.fetched_at
     stale = acc.usage.age_s is not None and acc.usage.age_s > STALE_OK_S
     parts = 0
+    summary = (last_good or {}).get("summary", last_good)
     for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
-        window = last_good.get(key) if isinstance(last_good, dict) else None
+        window = summary.get(key) if isinstance(summary, dict) else None
         if not window:
             continue
         if parts:
@@ -405,7 +414,7 @@ def mini_account_text(
             reset = data.reset_text(window, now)
             if reset:
                 text.append(f" ({reset})", style=palette.muted)
-        elif key == "seven_day":
+        elif key == "seven_day" and window.get("show_pace", True):
             result = pace.compute_pace(window, fetched_at=fetched_at)
             if result and result.ahead:
                 text.append(" (ahead)", style=palette.sev_warn)
@@ -422,6 +431,12 @@ def mini_account_text(
             text.append(" · ", style=palette.track)
         text.append(f"{name} (!)", style=palette.sev_crit)
         parts += 1
+    if not parts and isinstance(last_good, dict) and last_good.get("counts"):
+        count = last_good["counts"][0]
+        text.append(f"{count['name']} ", style=palette.muted)
+        remaining = "?" if oauth.window_reset_passed(count, now) else f"{count['remaining']:,} left"
+        text.append(remaining, style=palette.foreground)
+        parts += 1
     if not parts:
         text.append("usage unknown", style=palette.muted)
     return _end_mini(text, acc, login, now, palette)
@@ -431,6 +446,12 @@ class AccountsPanel(Static):
     """Static account overview: the active account full-size, others as
     one-line minis (in slot order, expanded in place). The dashboard's — and
     with ``show_minis=False`` the auto screen's — always-visible monitor."""
+
+    EMPTY_MESSAGE = (
+        "No managed accounts yet.\n"
+        "Use the menu below: Add account — sign in to one, save your "
+        "current Claude Code login, or use a setup-token / API key."
+    )
 
     def __init__(self, *, show_minis: bool = True, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -447,12 +468,7 @@ class AccountsPanel(Static):
         if snap is None:
             return Text("loading…", style=palette.muted)
         if not snap.accounts:
-            return Text(
-                "No managed accounts yet.\n"
-                "Use the menu below: Add account — sign in to one, save your "
-                "current Claude Code login, or use a setup-token / API key.",
-                style=palette.muted,
-            )
+            return Text(self.EMPTY_MESSAGE, style=palette.muted)
         now = time.time()
         panel_width = self.size.width or 80
         width = panel_width - 2

@@ -104,14 +104,14 @@ class SnapshotSource:
         return acc
 
 
-def account_identity(acc: AccountSnapshot) -> tuple[str, str, str]:
+def account_identity(acc: AccountSnapshot) -> tuple[str, str, str, str, str]:
     """The identity discriminator for a slot across snapshots.
 
     The single definition of "same account": snapshot reconciliation here and
     the TUI's snapshot merge must agree, or an identity change (e.g. a slot
     re-used by another login) is detected by one and missed by the other.
     """
-    return (acc.email, acc.org_uuid, acc.kind)
+    return (acc.email, acc.org_uuid, acc.kind, acc.profile_instance, acc.quota_epoch)
 
 
 def _with_current_age(usage: UsageEntry, taken_at: float) -> UsageEntry:

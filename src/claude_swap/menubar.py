@@ -290,6 +290,7 @@ def health_label(
     engine_running: bool,
     usage_age: float | None,
     refresh_interval: int,
+    manual: bool = False,
 ) -> tuple[str, bool]:
     """The menu's first row: ``(label, attention)``.
 
@@ -301,7 +302,9 @@ def health_label(
     that needs a click, so the caller can wire a restart to the row and flag
     the title.
     """
-    if not auto_enabled:
+    if manual:
+        status, attention = "Manual switching", False
+    elif not auto_enabled:
         status, attention = "Auto-switch off", False
     elif engine_running:
         status, attention = "Auto-switch running", False
@@ -373,7 +376,7 @@ def usage_summary(
             parts.append(f"{label} ?")
             continue
         pace_result = None
-        if key == "seven_day":
+        if key == "seven_day" and isinstance(window, dict) and window.get("show_pace", True):
             pace_result = pace.compute_pace(window, fetched_at=fetched_at)
         if isinstance(window, dict) and isinstance(window.get("pct"), (int, float)):
             seg = f"{label} {window['pct']:.0f}%"
@@ -385,12 +388,14 @@ def usage_summary(
             parts.append(seg)
     # Per-model weekly limits (e.g. Fable), from the usage API's ``limits`` array.
     for window in usage.get("scoped") or []:
+        if not isinstance(window, dict):
+            continue
         if oauth.window_reset_passed(window, now):
             if window.get("name"):
                 parts.append(f"{window['name']} ?")  # as the 5h/7d rows above
             continue
-        pace_result = pace.compute_pace(window, fetched_at=fetched_at)
-        if isinstance(window, dict) and isinstance(window.get("pct"), (int, float)) and window.get("name"):
+        pace_result = pace.compute_pace(window, fetched_at=fetched_at) if window.get("show_pace", True) else None
+        if isinstance(window.get("pct"), (int, float)) and window.get("name"):
             seg = f"{window['name']} {window['pct']:.0f}%"
             if window["pct"] >= 100:
                 seg += " (!)"  # maxed model — the usual reason to switch
@@ -403,6 +408,9 @@ def usage_summary(
     spend = usage.get("spend")
     if isinstance(spend, dict) and isinstance(spend.get("pct"), (int, float)):
         parts.append(f"$ {spend['pct']:.0f}%")
+    for window in usage.get("counts") or []:
+        amount = "?" if oauth.window_reset_passed(window, now) else f"{window['remaining']:,} left"
+        parts.append(f"{window['name']} {amount}")
     return " · ".join(parts) if parts else "usage unavailable"
 
 
@@ -464,9 +472,12 @@ def format_title(
     if isinstance(active_usage, dict) and isinstance(active_usage.get("rejected"), dict):
         segments.append("rejected (!)")
     windows = active_usage if isinstance(active_usage, dict) else {}
+    summary = windows.get("summary")
+    if not isinstance(summary, dict):
+        summary = windows
     for key, shown_in in (("five_hour", ("5h", "both")), ("seven_day", ("7d", "both"))):
         if settings.title_pct in shown_in:
-            figure = _title_figure(windows.get(key), now)
+            figure = _title_figure(summary.get(key), now)
             if figure is not None:
                 segments.append(figure)
     if settings.title_scoped:
@@ -568,6 +579,7 @@ def write_login_command(backup_dir: Path, program: list[str]) -> Path:
     command line and nothing else.
     """
     path = backup_dir / LOGIN_COMMAND_NAME
+    backup_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, f"#!/bin/sh\nexec {shlex.join([*program, 'login'])}\n")
     path.chmod(0o700)
     return path
@@ -630,7 +642,7 @@ def _adapt_snapshot(snap) -> dict:
 
 
 def _take_worker_snapshot(
-    snapshot_source, *, full: bool, has_engine: bool
+    snapshot_source, *, full: bool, has_engine: bool, include_profiles: bool = False,
 ) -> tuple[dict, bool]:
     """Take and adapt one display snapshot; returns ``(snap, store_only)``.
 
@@ -640,7 +652,12 @@ def _take_worker_snapshot(
     """
     store_only = has_engine and not full
     raw = snapshot_source.take(full=full, store_only=store_only)
-    return _adapt_snapshot(raw), store_only
+    snap = _adapt_snapshot(raw)
+    if include_profiles:
+        snap["profiles"] = {
+            account.number: (account.org_uuid, account.profile_instance) for account in raw.accounts
+        }
+    return snap, store_only
 
 
 # macOS 26 stopped drawing status items for processes launched through an
@@ -719,8 +736,10 @@ def framework_build_warning(
     )
 
 
-def run(switcher) -> int:
-    """Entry point for ``cswap --menubar``. Blocks until the user quits."""
+def run(switcher, *, manual_program: list[str] | None = None,
+        state_path: Path | None = None, app_name: str = "claude-swap") -> int:
+    """Start the menu bar, optionally for a provider with manual profile selection."""
+    manual = manual_program is not None
     try:
         import rumps  # lazy: optional dependency, imported only when launching
         import AppKit  # ships with rumps (pyobjc-framework-Cocoa), never fails alone
@@ -729,10 +748,8 @@ def run(switcher) -> int:
         # guard around ``from claude_swap.menubar import run`` can never see a
         # missing extra — the failure lands here at call time. Raise the
         # error type the CLI already renders cleanly instead of a traceback.
-        raise ClaudeSwitchError(
-            "Menu bar mode requires 'rumps'. "
-            "Install with: pip install 'claude-swap[menubar]'"
-        ) from e
+        install = "uv tool install '.[menubar]'" if manual else "pip install 'claude-swap[menubar]'"
+        raise ClaudeSwitchError(f"Menu bar mode requires 'rumps'. Install with: {install}") from e
 
     from claude_swap import app_bundle
 
@@ -740,16 +757,15 @@ def run(switcher) -> int:
     # status item's owner has a bundle identifier that menu bar managers can
     # key on. Returns only when staying in this interpreter (already bundled,
     # opted out, framework build, or the bundle could not be built).
-    app_bundle.maybe_reexec(switcher.backup_dir)
-    if not app_bundle.in_bundle():
-        ensure_notification_identity()
-    try:
-        # Pid and build of this worker, so a later `cswap menubar` or
-        # `cswap upgrade` can tell an instance of an old build from the
-        # installed one. Never worth failing the start over.
-        launch_agent.write_worker_stamp(switcher.backup_dir)
-    except OSError:
-        switcher._logger.debug("could not write the menu bar worker stamp", exc_info=True)
+    if not manual:
+        app_bundle.maybe_reexec(switcher.backup_dir)
+        if not app_bundle.in_bundle():
+            ensure_notification_identity()
+        try:
+            # Pid and build let a later command recognize an old worker.
+            launch_agent.write_worker_stamp(switcher.backup_dir)
+        except OSError:
+            switcher._logger.debug("could not write the menu bar worker stamp", exc_info=True)
     _warn = framework_build_warning()
     if _warn:
         # stderr, not stdout: launchd sends stdout to the .log file where it
@@ -788,7 +804,7 @@ def run(switcher) -> int:
             self._dirty = False
             self._snapshot_at = 0.0
             self._refreshing = False
-            self._config_path = switcher._get_claude_config_path()
+            self._config_path = state_path if manual else switcher._get_claude_config_path()
             self._config_mtime = 0.0
             self._config_email: str | None = None  # the account the config last named
             self._last_usage_log: dict = {}  # account num -> last-logged (5h, 7d) key
@@ -811,7 +827,7 @@ def run(switcher) -> int:
             self.sync_timer = rumps.Timer(self.on_sync_tick, 1)
             self.sync_timer.start()
             self.refresh_async()  # first display fetch
-            if self.settings.auto_switch_enabled:
+            if not manual and self.settings.auto_switch_enabled:
                 self._start_engine()
 
         # ---- display refresh plumbing ----------------------------------------
@@ -834,6 +850,7 @@ def run(switcher) -> int:
                         self._snapshot_source,
                         full=full,
                         has_engine=self._engine is not None,
+                        include_profiles=manual,
                     )
                 except Exception:
                     # Keep the last good snapshot rather than blanking the menu.
@@ -880,10 +897,11 @@ def run(switcher) -> int:
 
         def _health(self):
             return health_label(
-                auto_enabled=self.settings.auto_switch_enabled,
+                auto_enabled=not manual and self.settings.auto_switch_enabled,
                 engine_running=self._engine is not None,
                 usage_age=active_usage_age(self.snapshot),
                 refresh_interval=self.settings.refresh_interval,
+                manual=manual,
             )
 
         def _refresh_health_row(self):
@@ -915,7 +933,7 @@ def run(switcher) -> int:
             # with the last name seen, not with the active account: the two
             # can differ for as long as another host's relabel stands, and
             # every rewrite of the file would start a refresh.
-            if self._refreshing:
+            if self._refreshing or self._config_path is None:
                 return  # a worker is already in-flight; it refreshes the marker
             try:
                 mtime = self._config_path.stat().st_mtime
@@ -924,6 +942,9 @@ def run(switcher) -> int:
             if mtime == self._config_mtime:
                 return
             self._config_mtime = mtime
+            if manual:
+                self.refresh_async()
+                return
             current = self.switcher._get_current_account()
             email = current[0] if current else None
             if email and email != self._config_email:
@@ -1093,20 +1114,26 @@ def run(switcher) -> int:
                 _set_tooltip(health_item, self._engine_failure)
             self._health_item = health_item
 
+            rotate = [rumps.MenuItem("Rotate to next", callback=self._switch(None))]
+            if not manual:
+                rotate.extend([
+                    rumps.MenuItem("Switch to best", callback=self._switch("best")),
+                    rumps.MenuItem("Next available", callback=self._switch("next-available")),
+                ])
+            manage = [self._add_menu(rumps), self._disable_menu(rumps), self._remove_menu(rumps)]
+            if not manual:
+                manage.extend([
+                    rumps.MenuItem("Refresh current credentials", callback=self.on_refresh_creds),
+                    self._history_menu(rumps),
+                ])
             self.menu = [
                 health_item,
                 None,
                 *account_items,
                 None,
-                rumps.MenuItem("Rotate to next", callback=self._switch(None)),
-                rumps.MenuItem("Switch to best", callback=self._switch("best")),
-                rumps.MenuItem("Next available", callback=self._switch("next-available")),
+                *rotate,
                 None,
-                self._add_menu(rumps),
-                self._disable_menu(rumps),
-                self._remove_menu(rumps),
-                rumps.MenuItem("Refresh current credentials", callback=self.on_refresh_creds),
-                self._history_menu(rumps),
+                *manage,
                 None,
                 self._settings_menu(rumps),
                 rumps.MenuItem("Refresh now", callback=self.on_refresh_now),
@@ -1118,7 +1145,8 @@ def run(switcher) -> int:
             menu.add(rumps.MenuItem(
                 "Sign in to another account…", callback=self.on_add_signin
             ))
-            menu.add(rumps.MenuItem("From current login", callback=self.on_add_login))
+            if not manual:
+                menu.add(rumps.MenuItem("From current login", callback=self.on_add_login))
             if hasattr(self.switcher, "add_account_from_token"):
                 menu.add(rumps.MenuItem("From setup-token…", callback=self.on_add_token))
             return menu
@@ -1200,6 +1228,9 @@ def run(switcher) -> int:
                 interval.add(choice)
             menu.add(interval)
 
+            if manual:
+                return menu
+
             auto_item = rumps.MenuItem("Auto-switch accounts", callback=self.on_toggle_autoswitch)
             auto_item.state = 1 if self.settings.auto_switch_enabled else 0
             menu.add(auto_item)
@@ -1233,10 +1264,12 @@ def run(switcher) -> int:
                 fn()
                 return True
             except ClaudeSwitchError as e:
-                rumps.alert(title="claude-swap", message=str(e))
+                rumps.alert(title=app_name, message=str(e))
                 return False
 
         def _notify_switched(self):
+            if manual:
+                return
             rumps.notification(
                 "claude-swap",
                 "Account switched",
@@ -1244,8 +1277,9 @@ def run(switcher) -> int:
             )
 
         def _make_switch_to(self, num):
+            target = self._profile_target(num)
             def cb(_sender):
-                if self._guard(lambda: self.switcher.switch_to(str(num))):
+                if self._guard(lambda: self.switcher.switch_to(str(num), **target)):
                     self._notify_switched()
                     self.refresh_async()
             return cb
@@ -1258,6 +1292,7 @@ def run(switcher) -> int:
             return cb
 
         def _make_remove(self, num):
+            target = self._profile_target(num)
             def cb(_sender):
                 if rumps.alert(
                     title="Remove account",
@@ -1265,32 +1300,40 @@ def run(switcher) -> int:
                     ok="Remove",
                     cancel="Cancel",
                 ) == 1:  # 1 == OK
-                    if self._guard(lambda: self.switcher.remove_account(str(num), assume_yes=True)):
+                    if self._guard(lambda: self.switcher.remove_account(str(num), assume_yes=True, **target)):
                         self.refresh_async()
             return cb
 
         def _make_toggle_disabled(self, num, disabled):
             # `disabled` is this row's current state; selecting it flips it.
             target = not disabled
+            profile = self._profile_target(num)
             def cb(_sender):
                 if self._guard(
-                    lambda: self.switcher.set_account_disabled(str(num), target)
+                    lambda: self.switcher.set_account_disabled(str(num), target, **profile)
                 ):
                     self.refresh_async()
             return cb
+
+        def _profile_target(self, num):
+            target = self.snapshot.get("profiles", {}).get(num)
+            if target is None:
+                return {}
+            profile, instance = target
+            return {"profile": profile, "instance": instance}
 
         def on_add_signin(self, _sender):
             import subprocess
             try:
                 script = write_login_command(
-                    self.switcher.backup_dir, launch_agent.resolve_program()
+                    self.switcher.backup_dir, manual_program or launch_agent.resolve_program()
                 )
                 subprocess.run(["open", str(script)], check=True)
             except (OSError, subprocess.CalledProcessError) as e:
                 rumps.alert(
-                    title="claude-swap",
+                    title=app_name,
                     message=f"Couldn't open a terminal for the sign-in ({e}). "
-                            "Run `cswap login` in a terminal instead.",
+                            f"Run `{'agyswap' if manual else 'cswap'} login` in a terminal instead.",
                 )
 
         def on_add_login(self, _sender):
