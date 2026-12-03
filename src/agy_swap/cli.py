@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 
 from agy_swap import __version__, accounts, profiles
-from agy_swap.collection import AgySwitcher, collect
+from agy_swap.collection import AgySnapshotSource, AgySwitcher, collect
 from agy_swap.profiles import AgySwapError, UsageReading
 from agy_swap._core import printer
 from agy_swap._core.exceptions import ClaudeSwitchError
@@ -230,8 +230,10 @@ def cmd_menubar(ns) -> int:
         raise AgySwapError("the menu bar is available on macOS")
     from agy_swap._core.menubar import run
 
-    return run(AgySwitcher(), manual_program=[sys.executable, "-m", "agy_swap"],
-               state_path=profiles.state_path(), app_name="agyswap")
+    switcher = AgySwitcher()
+    return run(switcher, manual_program=[sys.executable, "-m", "agy_swap"],
+               state_path=profiles.state_path(), app_name="agyswap",
+               snapshot_source=AgySnapshotSource(switcher))
 
 
 def cmd_config(ns) -> int:

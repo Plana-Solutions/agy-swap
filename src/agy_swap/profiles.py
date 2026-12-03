@@ -308,11 +308,11 @@ def parse_usage(stdout: str) -> list[UsageWindow] | None:
     return None
 
 
-def fetch_usage(name: str, agy: str, runner=None) -> UsageReading:
+def fetch_usage(name: str, agy: str, runner=None, *, version_check=agy_version) -> UsageReading:
     """Run ``agy usage --json`` in the profile and classify the result. Never raises."""
     runner = runner or subprocess.run
     now = time.time()
-    version = agy_version(agy, runner)
+    version = version_check(agy, runner)
     if version is None:
         return UsageReading("error", now, message="could not read the agy version")
     if version < MIN_AGY_VERSION:
@@ -430,7 +430,8 @@ def clear_usage(name: str, *, expected_instance: str | None = None) -> None:
 
 
 def usage_for(name: str, agy: str | None = None, *, refresh: bool = False,
-              runner=None, store_only: bool = False, keep_last_good: bool = False) -> UsageReading | None:
+              runner=None, store_only: bool = False, keep_last_good: bool = False,
+              version_check=agy_version) -> UsageReading | None:
     """Read the shared quota cache or claim a new official CLI check."""
     store = quota_store()
     with state_lock():
@@ -458,7 +459,7 @@ def usage_for(name: str, agy: str | None = None, *, refresh: bool = False,
     except AgySwapError as exc:
         reading = UsageReading("error", now, message=str(exc))
     else:
-        reading = fetch_usage(name, agy, runner)
+        reading = fetch_usage(name, agy, runner, version_check=version_check)
     # A confirmed sign-out supersedes the last successful quota measurement.
     outcome = (FetchRecord(error=reading.message or "quota unavailable")
                if reading.status == "error" else FetchRecord(usage=reading.to_dict()))

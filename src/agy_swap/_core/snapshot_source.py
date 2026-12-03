@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 
 from agy_swap._core.json_output import USAGE_TOKEN_EXPIRED
@@ -41,16 +42,28 @@ class SnapshotSource:
         self._plans_lock = threading.Lock()
 
     def take(
-        self, *, full: bool = False, store_only: bool = False
+        self, *, full: bool = False, store_only: bool = False,
+        on_update: Callable[[AccountsSnapshot], None] | None = None,
     ) -> AccountsSnapshot:
         """Blocking snapshot pass; call from a thread worker."""
-        snap = self._take_snapshot(full=full, store_only=store_only)
+        def publish(snap: AccountsSnapshot) -> None:
+            if on_update is not None:
+                on_update(self._accept(snap))
+
+        return self._accept(self._take_snapshot(
+            full=full, store_only=store_only, on_update=publish if on_update else None,
+        ))
+
+    def _accept(self, snap: AccountsSnapshot) -> AccountsSnapshot:
         with self._lock:
             snap = self._reconcile(snap)
             self._last = snap
             return snap
 
-    def _take_snapshot(self, *, full: bool, store_only: bool) -> AccountsSnapshot:
+    def _take_snapshot(
+        self, *, full: bool, store_only: bool,
+        on_update: Callable[[AccountsSnapshot], None] | None,
+    ) -> AccountsSnapshot:
         return self.switcher.accounts_snapshot(fetch=set() if store_only else None)
 
     def refresh_plans(self) -> None:

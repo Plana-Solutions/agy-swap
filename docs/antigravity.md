@@ -32,7 +32,7 @@ Run `agyswap` with no arguments to open the dashboard or `agyswap watch` to open
 
 `list` and `status` draw usage bars and reset times for each reported quota window. Count-based quotas show the remaining count. `usage ACCOUNT` prints the remaining quota for one account. `list --json`, `status --json`, and `usage --json` provide structured output. Use `list --no-usage` to print the roster alone.
 
-Quota requests use the official `agy usage --json` command. The CLI and dashboard share cached readings and request pacing. Press `f` in the dashboard or Watch, or use `--refresh` on a quota command, to request new readings before the cache expires. In-flight checks and retry delays still apply. The dashboard observes usage and switching is an explicit action. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
+Quota requests use the official `agy usage --json` command. The dashboard and Watch show saved readings while opening, start a fresh check for the active account first, and update each row as its response arrives. The CLI and dashboard share cached readings and request pacing. Press `f` in the dashboard or Watch, or use `--refresh` on a quota command, to request new readings before the cache expires. In-flight checks and retry delays still apply. The dashboard observes usage and switching is an explicit action. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
 
 On macOS, install the menu bar extra with a uv-managed Python, then run `agyswap menubar` to open the foreground monitor. From a checkout, use `uv tool install --managed-python '.[menubar]'`. To install from Git, use:
 
@@ -40,7 +40,7 @@ On macOS, install the menu bar extra with a uv-managed Python, then run `agyswap
 uv tool install --managed-python 'plana-agyswap[menubar] @ git+https://github.com/Plana-Solutions/agy-swap.git@antigravity-profiles'
 ```
 
-The menu shows usage, lets you pick an account or rotate to the next enabled one, and opens sign-in in Terminal.
+The menu shows usage, lets you pick an account or rotate to the next enabled one, and opens sign-in in Terminal. Choose **Refresh now** to request new quota readings before the cache expires.
 
 ## Profiles and sign-ins
 

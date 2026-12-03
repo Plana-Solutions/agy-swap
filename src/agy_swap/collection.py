@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Iterator
+from functools import cache
 
-from agy_swap._core.oauth import window_reset_passed
 from agy_swap._core.models import AccountSnapshot, AccountsSnapshot
+from agy_swap._core.oauth import window_reset_passed
 from agy_swap._core.snapshot_source import SnapshotSource
 from agy_swap._core.usage_store import UsageEntry
 
@@ -16,13 +18,19 @@ from agy_swap.profiles import AgySwapError, UsageReading
 
 def collect(names: list[str], *, refresh: bool = False, store_only: bool = False,
             keep_last_good: bool = True) -> dict[str, UsageReading]:
-    readings = {}
+    return dict(_iter_readings(
+        names, refresh=refresh, store_only=store_only, keep_last_good=keep_last_good,
+    ))
+
+
+def _iter_readings(names: list[str], *, refresh: bool = False, store_only: bool = False,
+                   keep_last_good: bool = True) -> Iterator[tuple[str, UsageReading]]:
+    version_check = cache(profiles.agy_version)
     for name in names:
         reading = profiles.usage_for(name, refresh=refresh, store_only=store_only,
-                                     keep_last_good=keep_last_good)
+                                     keep_last_good=keep_last_good, version_check=version_check)
         if reading is not None:
-            readings[name] = reading
-    return readings
+            yield name, reading
 
 
 def usage_entry(reading: UsageReading | None, number: int, now: float) -> UsageEntry:
@@ -66,20 +74,36 @@ class AgySwitcher:
         return profiles.root_dir()
 
     def accounts_snapshot(self, *, fetch: set[str] | None = None,
-                          refresh: bool = False) -> AccountsSnapshot:
+                          refresh: bool = False,
+                          on_update: Callable[[AccountsSnapshot], None] | None = None) -> AccountsSnapshot:
         state = profiles.load_state()
         roster = accounts.roster(state)
-        readings = collect([account.name for account in roster],
-                           refresh=refresh, store_only=fetch is not None)
+        names = [account.name for account in roster]
+        if fetch is not None or on_update is None:
+            readings = collect(names, refresh=refresh, store_only=fetch is not None)
+        else:
+            readings = collect(names, store_only=True)
+            on_update(self._snapshot(state, roster, readings))
+            active = profiles.default_profile(state)
+            names.sort(key=lambda name: name != active)
+            for name, reading in _iter_readings(names, refresh=refresh):
+                if readings.get(name) != reading:
+                    readings[name] = reading
+                    on_update(self._snapshot(state, roster, readings))
+        return self._snapshot(state, roster, readings)
+
+    def _snapshot(self, state: dict, roster: list[accounts.Account],
+                  readings: dict[str, UsageReading]) -> AccountsSnapshot:
         latest = profiles.load_state()
         if latest != state:
             previous = {account.name: account.instance for account in roster}
             roster = accounts.roster(latest)
             # A sign-in or a replacement profile can land during a slow check.
-            for account in roster:
-                if (previous.get(account.name) != account.instance or
-                        profiles.quota_epoch(account.name, state) != profiles.quota_epoch(account.name, latest)):
-                    readings.pop(account.name, None)
+            readings = {
+                item.name: readings[item.name] for item in roster
+                if item.name in readings and previous.get(item.name) == item.instance
+                and profiles.quota_epoch(item.name, state) == profiles.quota_epoch(item.name, latest)
+            }
             state = latest
         default = profiles.default_profile(state)
         now = time.time()
@@ -129,6 +153,10 @@ class AgySwitcher:
 class AgySnapshotSource(SnapshotSource):
     """Apply the same manual refresh as the Antigravity quota commands."""
 
-    def _take_snapshot(self, *, full: bool, store_only: bool) -> AccountsSnapshot:
-        return self.switcher.accounts_snapshot(fetch=set() if store_only else None,
-                                               refresh=full and not store_only)
+    def _take_snapshot(
+        self, *, full: bool, store_only: bool,
+        on_update: Callable[[AccountsSnapshot], None] | None,
+    ) -> AccountsSnapshot:
+        return self.switcher.accounts_snapshot(
+            fetch=set() if store_only else None, refresh=full and not store_only, on_update=on_update,
+        )

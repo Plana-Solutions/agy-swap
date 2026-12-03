@@ -56,6 +56,7 @@ class AgySwapApp(shared_app.CswapApp):
     DASHBOARD_SCREEN = AgyDashboardScreen
     SNAPSHOT_SOURCE = AgySnapshotSource
     SIGNIN_COMMAND = "agyswap login"
+    REFRESH_ON_START = True
 
     def __init__(self, switcher: AgySwitcher, **kwargs) -> None:
         super().__init__(switcher, **kwargs)

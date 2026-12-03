@@ -34,6 +34,7 @@ from agy_swap._core import launch_agent, oauth, pace
 from agy_swap._core.exceptions import ClaudeSwitchError, CredentialReadError
 from agy_swap._core.fsutil import atomic_write_text
 from agy_swap._core.printer import warning
+from agy_swap._core.snapshot_source import SnapshotSource
 from agy_swap._core.switcher import SENTINEL_NOTES, USAGE_RELOGIN_REQUIRED, sentinel_note
 
 ICON = "⇄"
@@ -744,7 +745,8 @@ def framework_build_warning(
 
 
 def run(switcher, *, manual_program: list[str] | None = None,
-        state_path: Path | None = None, app_name: str = "claude-swap") -> int:
+        state_path: Path | None = None, app_name: str = "claude-swap",
+        snapshot_source: SnapshotSource | None = None) -> int:
     """Start the menu bar, optionally for a provider with manual profile selection."""
     manual = manual_program is not None
     try:
@@ -791,7 +793,6 @@ def run(switcher, *, manual_program: list[str] | None = None,
 
     from agy_swap._core.autoswitch import AutoSwitchEngine
     from agy_swap._core.settings import load_settings, set_setting
-    from agy_swap._core.snapshot_source import SnapshotSource
 
     settings_path = switcher.backup_dir / "menubar_settings.json"
     log_path = switcher.backup_dir / "claude-swap.log"
@@ -806,7 +807,7 @@ def run(switcher, *, manual_program: list[str] | None = None,
             # alternate, so an open menu costs O(1) requests per window instead
             # of a full pass per tick — which kept every token at its per-account
             # rate-limit edge. Reused across refreshes to hold its pacing state.
-            self._snapshot_source = SnapshotSource(switcher)
+            self._snapshot_source = snapshot_source if snapshot_source is not None else SnapshotSource(switcher)
             self.snapshot = dict(EMPTY_SNAPSHOT)
             self._dirty = False
             self._snapshot_at = 0.0
@@ -833,7 +834,7 @@ def run(switcher, *, manual_program: list[str] | None = None,
             self.refresh_timer.start()
             self.sync_timer = rumps.Timer(self.on_sync_tick, 1)
             self.sync_timer.start()
-            self.refresh_async()  # first display fetch
+            self.refresh_async(full=manual)
             if not manual and self.settings.auto_switch_enabled:
                 self._start_engine()
 

@@ -7,7 +7,7 @@
 - `agy_swap.cli` parses commands and formats JSON. `agy_swap.views` renders the CLI account list and status. `agy_swap.tui` supplies the account actions and menus for the shared Textual screens.
 - `agy_swap.accounts` owns numbered slots, aliases, directory bindings, and selection. Slot numbers and labels can change while a profile keeps its local identity. During sign-in, `agy_swap._email_capture` saves the email from Antigravity's session status line, then `accounts` attaches it to the same profile if the sign-in attempt is still current.
 - `agy_swap.profiles` owns profile paths, the official CLI arguments and environment, and quota collection. It reads quota through `agy usage --json` and lets `UsageStore` govern rechecks, retry delays, and in-flight requests.
-- `agy_swap.collection` converts provider quota into `AccountsSnapshot` for the text dashboard and macOS menu bar. Snapshot identity carries the profile instance and sign-in revision so an open monitor drops obsolete quota.
+- `agy_swap.collection` converts provider quota into `AccountsSnapshot` for the text dashboard and macOS menu bar. The text dashboard receives a saved snapshot followed by updates as each quota check completes. Snapshot identity carries the profile instance and sign-in revision so an open monitor drops obsolete quota.
 - `agy_swap._core` holds private primitives inherited from claude-swap, including atomic writes, locks, directory mappings, usage rows, the usage store, and the two dashboard surfaces. The standalone distribution and executable entry point are `plana-agyswap` and `agyswap`.
 
 ## State and locks

@@ -37,6 +37,7 @@ class CswapApp(App):
     DASHBOARD_SCREEN = DashboardScreen
     SNAPSHOT_SOURCE = SnapshotSource
     SIGNIN_COMMAND = "cswap login"
+    REFRESH_ON_START = False
     # No command palette: actions live in the dashboard's nested menu, in
     # their own context — not in a global searchable list.
     ENABLE_COMMAND_PALETTE = False
@@ -66,7 +67,7 @@ class CswapApp(App):
         self._detected = detected  # terminal background sensed pre-driver, or None
         self.source = self.SNAPSHOT_SOURCE(switcher)
         self._store_only = False
-        self._full_next = False
+        self._full_next = self.REFRESH_ON_START
         self._normal_refreshing = False
         self._store_refreshing = False
         self._normal_started_at: float | None = None
@@ -159,18 +160,21 @@ class CswapApp(App):
     def _refresh_blocking(
         self, generation: int, lane: str, full: bool, store_only: bool
     ) -> None:
-        snap = self.source.take(full=full, store_only=store_only)
+        def publish(snap: AccountsSnapshot) -> None:
+            self.call_from_thread(self._apply_snapshot, generation, None, snap)
+
+        snap = self.source.take(full=full, store_only=store_only, on_update=publish)
         self.call_from_thread(self._apply_snapshot, generation, lane, snap)
         if self._store_only:
             self.source.refresh_plans()
 
     def _apply_snapshot(
-        self, generation: int, lane: str, snap: AccountsSnapshot
+        self, generation: int, lane: str | None, snap: AccountsSnapshot
     ) -> None:
         if lane == "normal":
             self._normal_refreshing = False
             self._normal_started_at = None
-        else:
+        elif lane == "store":
             self._store_refreshing = False
         self._last_refresh_error = ""
         if generation >= self._applied_generation:

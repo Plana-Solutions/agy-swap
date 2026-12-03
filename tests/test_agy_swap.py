@@ -6,12 +6,14 @@ argv and environment and answers like agy 1.5.22 does.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 import sys
 import time
 from importlib.metadata import distribution
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -590,6 +592,53 @@ def test_terminal_list_uses_cswap_bars(home, monkeypatch, capsys):
 
 
 @pytest.mark.asyncio
+async def test_watch_draws_cache_then_updates_active_account_while_another_waits(home, monkeypatch):
+    from agy_swap.tui import AgySwapApp
+
+    for name in ("personal", "work"):
+        profiles.create_profile(name)
+        profiles.usage_for(name, "agy", runner=FakeAgy())
+    profiles.set_default("work")
+    release_work, work_started = Event(), Event()
+    release_personal, personal_started = Event(), Event()
+    runner = FakeAgy(usage_stdout=SIGNED_IN_USAGE.replace("0.52", "0.68"))
+
+    def run(argv, **kwargs):
+        if argv[1].endswith("/work"):
+            work_started.set()
+            assert release_work.wait(10)
+        elif argv[1].endswith("/personal"):
+            personal_started.set()
+            assert release_personal.wait(10)
+        return runner(argv, **kwargs)
+
+    def values(app):
+        return {row.email: row.usage.last_good["summary"]["five_hour"]["pct"]
+                for row in app.snapshot.accounts}
+
+    monkeypatch.setattr(profiles.subprocess, "run", run)
+    app = AgySwapApp(AgySwitcher(), start="watch")
+    async with app.run_test(size=(110, 30)) as pilot:
+        try:
+            assert await asyncio.to_thread(work_started.wait, 5)
+            await pilot.pause()
+            assert values(app) == {"personal": 48.0, "work": 48.0}
+            assert not personal_started.is_set()
+            release_work.set()
+            assert await asyncio.to_thread(personal_started.wait, 5)
+            await pilot.pause()
+            assert values(app) == {"personal": 48.0, "work": 32.0}
+            assert app._normal_refreshing
+        finally:
+            release_work.set()
+            release_personal.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert values(app) == {"personal": 32.0, "work": 32.0}
+        assert sum(argv[1:] == ["--version"] for argv, _ in runner.calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
     from agy_swap._core.tui.dashboard import WatchScreen
     from agy_swap._core.tui.widgets import AccountCard
@@ -654,7 +703,8 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     profiles.create_profile("work")
     profiles.create_profile("personal")
     profiles.set_default("personal")
-    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    runner = FakeAgy()
+    monkeypatch.setattr(profiles.subprocess, "run", runner)
     menus = []
 
     class FakeApp:
@@ -694,8 +744,9 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     monkeypatch.setattr(sys, "_framework", "Python", raising=False)
     monkeypatch.setattr(menubar.platform, "mac_ver", lambda: ("26.0", (), ""))
     monkeypatch.setattr(menubar, "threading", SimpleNamespace(Thread=DirectThread, Lock=menubar.threading.Lock))
-    assert menubar.run(AgySwitcher(), manual_program=[sys.executable, "-m", "agy_swap"],
-                      state_path=profiles.state_path(), app_name="agyswap") == 0
+    with monkeypatch.context() as platform_patch:
+        platform_patch.setattr(sys, "platform", "darwin")
+        assert cli.main(["menubar"]) == 0
     assert "plana-agyswap[menubar]" in capsys.readouterr().err
     menu = menus[0]
     items = {item.title: item for item in menu.menu if item is not None}
@@ -704,6 +755,12 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     assert any(title.startswith("Manual switching") for title in items)
     assert "Switch to best" not in items
     assert [item.title for item in items["Add account"].items] == ["Sign in to another account…"]
+    assert len(runner.usage_calls) == 2
+    runner.usage_stdout = SIGNED_IN_USAGE.replace("0.52", "0.68")
+    items["Refresh now"].callback(None)
+    menu.on_sync_tick(None)
+    assert len(runner.usage_calls) == 4
+    assert "32%" in menu.title
     items["Rotate to next"].callback(None)
     assert profiles.default_profile() == "work"
     work = next(item for title, item in items.items() if title.startswith("2  work"))
