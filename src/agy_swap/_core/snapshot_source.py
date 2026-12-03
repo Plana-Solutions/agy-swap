@@ -30,10 +30,8 @@ _logger = logging.getLogger("claude-swap")
 class SnapshotSource:
     """Takes one coherent snapshot per call; the store paces the network.
 
-    ``full=True`` (the user's explicit refresh) is accepted for API
-    stability but is no faster than a normal pass: even an explicit refresh
-    is capped by the store's serve TTL and poll plans. ``store_only=True``
-    reads the store without any network eligibility.
+    Explicit refreshes for Claude follow the store's serve TTL and poll plans.
+    ``store_only=True`` reads the store without any network eligibility.
     """
 
     def __init__(self, switcher: ClaudeAccountSwitcher) -> None:
@@ -46,12 +44,14 @@ class SnapshotSource:
         self, *, full: bool = False, store_only: bool = False
     ) -> AccountsSnapshot:
         """Blocking snapshot pass; call from a thread worker."""
-        fetch: set[str] | None = set() if store_only else None
-        snap = self.switcher.accounts_snapshot(fetch=fetch)
+        snap = self._take_snapshot(full=full, store_only=store_only)
         with self._lock:
             snap = self._reconcile(snap)
             self._last = snap
             return snap
+
+    def _take_snapshot(self, *, full: bool, store_only: bool) -> AccountsSnapshot:
+        return self.switcher.accounts_snapshot(fetch=set() if store_only else None)
 
     def refresh_plans(self) -> None:
         """Refresh due subscription plans; blocking, so call it from a worker.

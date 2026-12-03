@@ -537,6 +537,8 @@ def test_stale_directory_binding_cannot_select_a_replacement_profile(home, monke
 
 
 def test_watch_and_list_share_quota_cache_and_manual_refresh(home, monkeypatch):
+    from agy_swap.collection import AgySnapshotSource
+
     profiles.create_profile("work")
     runner = FakeAgy()
     monkeypatch.setattr(profiles.subprocess, "run", runner)
@@ -546,6 +548,8 @@ def test_watch_and_list_share_quota_cache_and_manual_refresh(home, monkeypatch):
     assert collect(["work"])["work"].status == "ok"
     entry = source.accounts_snapshot().accounts[0].usage
     assert entry.last_good["scoped"][0]["pct"] == 48.0
+    snapshot_source = AgySnapshotSource(source)
+    snapshot_source.take(full=True, store_only=True)
     assert len(runner.usage_calls) == 1
     assert collect(["work"], refresh=True)["work"].status == "ok"
     assert len(runner.usage_calls) == 2
@@ -594,7 +598,8 @@ async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
     profiles.create_profile("work")
     profiles.create_profile("personal")
     profiles.set_default("personal")
-    monkeypatch.setattr(profiles.subprocess, "run", FakeAgy())
+    runner = FakeAgy()
+    monkeypatch.setattr(profiles.subprocess, "run", runner)
     app = AgySwapApp(AgySwitcher(), start="watch")
     async with app.run_test(size=(110, 30)) as pilot:
         await app.workers.wait_for_complete()
@@ -604,6 +609,13 @@ async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
         assert len(cards) == 2
         assert "Gemini · 5-hour" in cards[0].render().plain
         assert "48%" in cards[0].render().plain
+        assert len(runner.usage_calls) == 2
+        runner.usage_stdout = SIGNED_IN_USAGE.replace("0.52", "0.68")
+        await pilot.press("f")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert len(runner.usage_calls) == 4
+        assert "32%" in app.screen.query(AccountCard).first().render().plain
         await pilot.press("s", "down", "enter")
         await app.workers.wait_for_complete()
         await pilot.pause()

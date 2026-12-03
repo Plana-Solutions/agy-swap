@@ -35,6 +35,7 @@ class CswapApp(App):
     TITLE = "claude-swap"
     CSS_PATH = "cswap.tcss"
     DASHBOARD_SCREEN = DashboardScreen
+    SNAPSHOT_SOURCE = SnapshotSource
     SIGNIN_COMMAND = "cswap login"
     # No command palette: actions live in the dashboard's nested menu, in
     # their own context — not in a global searchable list.
@@ -63,7 +64,7 @@ class CswapApp(App):
         self.switcher = switcher
         self._start = start  # "dashboard" | "watch" (`cswap watch`)
         self._detected = detected  # terminal background sensed pre-driver, or None
-        self.source = SnapshotSource(switcher)
+        self.source = self.SNAPSHOT_SOURCE(switcher)
         self._store_only = False
         self._full_next = False
         self._normal_refreshing = False

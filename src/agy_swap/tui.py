@@ -12,7 +12,7 @@ from agy_swap._core.tui.dashboard import DashboardScreen, MenuEntries
 from agy_swap._core.tui.modals import ConfirmModal
 from agy_swap._core.tui.widgets import AccountsPanel
 
-from agy_swap.collection import AgySwitcher
+from agy_swap.collection import AgySnapshotSource, AgySwitcher
 
 
 class AgyAccountsPanel(AccountsPanel):
@@ -54,6 +54,7 @@ class AgySwapApp(shared_app.CswapApp):
     TITLE = "agyswap"
     CSS_PATH = Path(shared_app.__file__).with_name("cswap.tcss")
     DASHBOARD_SCREEN = AgyDashboardScreen
+    SNAPSHOT_SOURCE = AgySnapshotSource
     SIGNIN_COMMAND = "agyswap login"
 
     def __init__(self, switcher: AgySwitcher, **kwargs) -> None:

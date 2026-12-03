@@ -7,6 +7,7 @@ import time
 
 from agy_swap._core.oauth import window_reset_passed
 from agy_swap._core.models import AccountSnapshot, AccountsSnapshot
+from agy_swap._core.snapshot_source import SnapshotSource
 from agy_swap._core.usage_store import UsageEntry
 
 from agy_swap import accounts, profiles
@@ -64,10 +65,12 @@ class AgySwitcher:
     def backup_dir(self):
         return profiles.root_dir()
 
-    def accounts_snapshot(self, *, fetch: set[str] | None = None) -> AccountsSnapshot:
+    def accounts_snapshot(self, *, fetch: set[str] | None = None,
+                          refresh: bool = False) -> AccountsSnapshot:
         state = profiles.load_state()
         roster = accounts.roster(state)
-        readings = collect([account.name for account in roster], store_only=fetch is not None)
+        readings = collect([account.name for account in roster],
+                           refresh=refresh, store_only=fetch is not None)
         latest = profiles.load_state()
         if latest != state:
             previous = {account.name: account.instance for account in roster}
@@ -121,3 +124,11 @@ class AgySwitcher:
         code = accounts.login()
         if code:
             raise AgySwapError(f"agy exited with status {code}")
+
+
+class AgySnapshotSource(SnapshotSource):
+    """Apply the same manual refresh as the Antigravity quota commands."""
+
+    def _take_snapshot(self, *, full: bool, store_only: bool) -> AccountsSnapshot:
+        return self.switcher.accounts_snapshot(fetch=set() if store_only else None,
+                                               refresh=full and not store_only)
