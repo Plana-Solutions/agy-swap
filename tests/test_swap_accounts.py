@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import macos_keychain, oauth
-from claude_swap.credentials import CredentialStore
-from claude_swap.exceptions import (
+from agy_swap._core import macos_keychain, oauth
+from agy_swap._core.credentials import CredentialStore
+from agy_swap._core.exceptions import (
     AccountNotFoundError,
     ConfigError,
     CredentialError,
@@ -19,9 +19,9 @@ from claude_swap.exceptions import (
     SessionError,
     ValidationError,
 )
-from claude_swap.models import Platform
-from claude_swap.session import keychain_service_name
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core.models import Platform
+from agy_swap._core.session import keychain_service_name
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 
 class TestSwapAccounts:
@@ -292,7 +292,7 @@ class TestSwapAccounts:
 
         # Scoped context: see H-1 comment above.
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("claude_swap.fsutil.os.fchmod", failing_fchmod)
+            mp.setattr("agy_swap._core.fsutil.os.fchmod", failing_fchmod)
             with pytest.raises(OSError):
                 switcher._write_json(switcher.sequence_file, {"x": 1})
 
@@ -312,7 +312,7 @@ class TestSwapAccounts:
             raise FileExistsError(f"cannot rename onto existing {dst}")
 
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("claude_swap.switcher.os.rename", windows_rename)
+            mp.setattr("agy_swap._core.switcher.os.rename", windows_rename)
             switcher._write_json(switcher.sequence_file, {"x": 1})
 
         assert json.loads(switcher.sequence_file.read_text(encoding="utf-8")) == {"x": 1}
@@ -335,7 +335,7 @@ class TestSwapAccounts:
         old_umask = os.umask(0o022)
         try:
             with pytest.MonkeyPatch.context() as mp:
-                mp.setattr("claude_swap.fsutil.os.fchmod", lambda *a, **k: None)
+                mp.setattr("agy_swap._core.fsutil.os.fchmod", lambda *a, **k: None)
                 switcher._write_json(target, {"primaryApiKey": "sk-test"})
         finally:
             os.umask(old_umask)
@@ -378,7 +378,7 @@ class TestSwapAccounts:
         def refuse(src, dst, **kwargs):
             raise OSError(errno.EBUSY, "Device or resource busy")
 
-        monkeypatch.setattr("claude_swap.fsutil.replace_with_retry", refuse)
+        monkeypatch.setattr("agy_swap._core.fsutil.replace_with_retry", refuse)
         with pytest.raises(OSError):
             switcher._write_json(switcher.sequence_file, {"x": 1})
 
@@ -538,7 +538,7 @@ class TestSwapAccounts:
             def release(self):
                 pass
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", SpyLock)
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", SpyLock)
         switcher.swap_accounts("1", "2")
 
         assert entered == [switcher.lock_file]
@@ -688,8 +688,8 @@ def test_staging_interrupted_mid_write_leaves_no_files(
         closed.append(fd)
         real_close(fd)
 
-    monkeypatch.setattr("claude_swap.switcher.os.fdopen", fdopen_then_interrupt)
-    monkeypatch.setattr("claude_swap.switcher.os.close", spying_close)
+    monkeypatch.setattr("agy_swap._core.switcher.os.fdopen", fdopen_then_interrupt)
+    monkeypatch.setattr("agy_swap._core.switcher.os.close", spying_close)
     with pytest.raises(KeyboardInterrupt):
         switcher._stage_overlap_material(
             {"1": ("creds-one", "config-one"), "2": ("creds-two", "")}
@@ -730,7 +730,7 @@ def test_staging_interrupted_after_fdopen_leaves_no_files(
         owned.append(fh)
         return InterruptingWriter(fh) if len(owned) == 2 else fh
 
-    monkeypatch.setattr("claude_swap.switcher.os.fdopen", fdopen_interrupting_the_second)
+    monkeypatch.setattr("agy_swap._core.switcher.os.fdopen", fdopen_interrupting_the_second)
     with pytest.raises(KeyboardInterrupt):
         switcher._stage_overlap_material(
             {"1": ("creds-one", "config-one"), "2": ("creds-two", "")}
@@ -923,7 +923,7 @@ class TestSwapKeepsARefreshedLoginWithItsAccount:
             return oauth.RefreshOutcome(fresh, None)
 
         with patch(
-            "claude_swap.oauth.try_refresh_oauth_credentials",
+            "agy_swap._core.oauth.try_refresh_oauth_credentials",
             side_effect=reply_during_a_swap,
         ):
             outcome = switcher.consume_backup_grant(

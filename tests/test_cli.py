@@ -12,18 +12,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from claude_swap import __version__
-from claude_swap import cli
-from claude_swap.credentials import ActiveCredentials
-from claude_swap.printer import warning
-from claude_swap.settings import set_setting
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core import __version__
+from agy_swap._core import cli
+from agy_swap._core.credentials import ActiveCredentials
+from agy_swap._core.printer import warning
+from agy_swap._core.settings import set_setting
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
-# src layout: ensure subprocess can find claude_swap
+# src layout: ensure subprocess can find agy_swap._core
 _SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
 
 # A throwaway HOME for subprocesses. The in-process autouse Keychain/HOME guards
-# do NOT reach child processes, so a spawned ``python -m claude_swap`` would
+# do NOT reach child processes, so a spawned ``python -m agy_swap._core`` would
 # otherwise resolve to the developer's real ``~/.claude-swap-backup`` and run the
 # data migration against real accounts (touching the real Keychain on macOS). An empty,
 # isolated HOME has no ``sequence.json`` → the migration skips before any Keychain
@@ -85,7 +85,7 @@ class TestCLI:
     def test_version_flag(self):
         """Test --version flag."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--version"],
+            [sys.executable, "-m", "agy_swap._core", "--version"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -101,7 +101,7 @@ class TestCLI:
     def test_help_flag(self):
         """Test --help flag."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -126,7 +126,7 @@ class TestCLI:
     def test_no_args_shows_error(self):
         """Test that running without args (non-TTY) shows a clean no-command error."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap"],
+            [sys.executable, "-m", "agy_swap._core"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -140,7 +140,7 @@ class TestCLI:
     def test_mutually_exclusive_args(self):
         """Test that mutually exclusive args are enforced."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--list", "--status"],
+            [sys.executable, "-m", "agy_swap._core", "--list", "--status"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -151,7 +151,7 @@ class TestCLI:
     def test_debug_flag_accepted(self):
         """Test that --debug flag is accepted."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--debug", "--status"],
+            [sys.executable, "-m", "agy_swap._core", "--debug", "--status"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -170,10 +170,10 @@ class TestCLI:
 
     def test_token_status_flag_is_forwarded_to_list(self):
         """--list --token-status should call list_accounts(show_token_status=True)."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--list", "--token-status"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.list_accounts.assert_called_once_with(
@@ -209,14 +209,14 @@ class TestCLI:
 
     def test_switch_strategy_forwarded(self):
         """--switch --strategy best forwards the strategy to switch()."""
-        from claude_swap.settings import AutoSwitchSettings
+        from agy_swap._core.settings import AutoSwitchSettings
 
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch", "--strategy", "best"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.settings.load_settings",
+             patch("agy_swap._core.settings.load_settings",
                    return_value=AutoSwitchSettings()), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch.assert_called_once_with(
@@ -226,14 +226,14 @@ class TestCLI:
     def test_switch_strategy_falls_back_to_configured_model(self):
         """Without --model, the persistent autoswitch.model steers the
         strategy — reported as coming from the setting, not the CLI."""
-        from claude_swap.settings import AutoSwitchSettings
+        from agy_swap._core.settings import AutoSwitchSettings
 
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch", "--strategy", "best"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.settings.load_settings",
+             patch("agy_swap._core.settings.load_settings",
                    return_value=AutoSwitchSettings(model="Fable")), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch.assert_called_once_with(
@@ -243,17 +243,17 @@ class TestCLI:
 
     def test_switch_model_flag_overrides_setting(self):
         """--model beats autoswitch.model, is deduped, and reports 'cli'."""
-        from claude_swap.settings import AutoSwitchSettings
+        from agy_swap._core.settings import AutoSwitchSettings
 
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", [
                  "claude-swap", "--switch", "--strategy", "next-available",
                  "--model", "Opus, opus,Fable",
              ]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.settings.load_settings",
+             patch("agy_swap._core.settings.load_settings",
                    return_value=AutoSwitchSettings(model="Sonnet")), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch.assert_called_once_with(
@@ -271,10 +271,10 @@ class TestCLI:
 
     def test_plain_switch_passes_no_strategy(self):
         """Bare --switch forwards strategy=None."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch.assert_called_once_with(
@@ -293,7 +293,7 @@ class TestCLI:
     def test_slot_flag_in_help(self):
         """--slot should appear in help output."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -323,10 +323,10 @@ class TestCLI:
 
     def test_switch_to_force_forwarded(self):
         """--switch-to 2 --force forwards force=True to switch_to()."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch-to", "2", "--force"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch_to.assert_called_once_with(
@@ -335,10 +335,10 @@ class TestCLI:
 
     def test_switch_to_without_force_forwards_false(self):
         """Plain --switch-to forwards force=False."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch-to", "2"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
 
         switcher_cls.return_value.switch_to.assert_called_once_with(
@@ -351,7 +351,7 @@ class TestCLI:
             [
                 sys.executable,
                 "-m",
-                "claude_swap",
+                "agy_swap._core",
                 "--export",
                 "/tmp/x",
                 "--import",
@@ -367,7 +367,7 @@ class TestCLI:
     def test_export_in_help(self):
         """The export/import subcommands should appear in help output."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -377,13 +377,13 @@ class TestCLI:
 
     def test_export_dispatch_calls_transfer(self):
         """--export dispatches into transfer.export_accounts."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
-             patch("claude_swap.transfer.export_accounts") as export_fn, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
+             patch("agy_swap._core.transfer.export_accounts") as export_fn, \
              patch.object(
                  sys, "argv", ["claude-swap", "--export", "/tmp/x", "--account", "2"]
              ), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         export_fn.assert_called_once_with(
             switcher_cls.return_value, "/tmp/x", account="2", full=False
@@ -399,13 +399,13 @@ class TestCLI:
 
     def test_full_flag_dispatches_with_full_true(self):
         """--export --full should pass full=True into export_accounts."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
-             patch("claude_swap.transfer.export_accounts") as export_fn, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
+             patch("agy_swap._core.transfer.export_accounts") as export_fn, \
              patch.object(
                  sys, "argv", ["claude-swap", "--export", "/tmp/x", "--full"]
              ), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         export_fn.assert_called_once_with(
             switcher_cls.return_value, "/tmp/x", account=None, full=True
@@ -413,13 +413,13 @@ class TestCLI:
 
     def test_import_dispatch_calls_transfer(self):
         """--import dispatches into transfer.import_accounts."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
-             patch("claude_swap.transfer.import_accounts") as import_fn, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
+             patch("agy_swap._core.transfer.import_accounts") as import_fn, \
              patch.object(
                  sys, "argv", ["claude-swap", "--import", "/tmp/x", "--force"]
              ), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         import_fn.assert_called_once_with(
             switcher_cls.return_value, "/tmp/x", force=True
@@ -428,7 +428,7 @@ class TestCLI:
     def test_upgrade_in_help(self):
         """The upgrade subcommand should appear in help output."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -437,9 +437,9 @@ class TestCLI:
 
     def test_upgrade_dispatches_without_constructing_switcher(self):
         """--upgrade should call run_self_upgrade and skip switcher init."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch(
-                 "claude_swap.update_check.run_self_upgrade", return_value=0
+                 "agy_swap._core.update_check.run_self_upgrade", return_value=0
              ) as upgrade_fn, \
              patch.object(sys, "argv", ["claude-swap", "--upgrade"]):
             with pytest.raises(SystemExit) as excinfo:
@@ -465,10 +465,10 @@ class TestCLI:
         monkeypatch.setattr(cli, "ClaudeAccountSwitcher", _FakeSwitcher)
         monkeypatch.setattr(sys, "argv", ["cswap", "--menubar"])
         monkeypatch.setattr(sys, "platform", "darwin")
-        monkeypatch.setattr("claude_swap.menubar.run", _fake_run, raising=False)
+        monkeypatch.setattr("agy_swap._core.menubar.run", _fake_run, raising=False)
         # Plain `cswap menubar` runs the app only when it IS the launchd job.
         monkeypatch.setattr(
-            "claude_swap.launch_agent.service_pid", lambda *a, **k: os.getpid()
+            "agy_swap._core.launch_agent.service_pid", lambda *a, **k: os.getpid()
         )
         # geteuid only exists on POSIX; ensure non-root path
         monkeypatch.setattr(cli.os, "geteuid", lambda: 1000, raising=False)
@@ -495,10 +495,10 @@ class TestCLI:
         monkeypatch.setattr(cli, "ClaudeAccountSwitcher", _FakeSwitcher)
         monkeypatch.setattr(sys, "argv", ["cswap", "menubar"])
         monkeypatch.setattr(sys, "platform", "darwin")
-        monkeypatch.setattr("claude_swap.menubar.run", _fake_run, raising=False)
+        monkeypatch.setattr("agy_swap._core.menubar.run", _fake_run, raising=False)
         # Plain `cswap menubar` runs the app only when it IS the launchd job.
         monkeypatch.setattr(
-            "claude_swap.launch_agent.service_pid", lambda *a, **k: os.getpid()
+            "agy_swap._core.launch_agent.service_pid", lambda *a, **k: os.getpid()
         )
         monkeypatch.setattr(cli.os, "geteuid", lambda: 1000, raising=False)
 
@@ -532,10 +532,10 @@ class TestCLI:
         monkeypatch.setattr(cli, "ClaudeAccountSwitcher", _FakeSwitcher)
         monkeypatch.setattr(sys, "argv", argv)
         monkeypatch.setattr(sys, "platform", "darwin")
-        monkeypatch.setattr("claude_swap.menubar.run", _fake_menubar, raising=False)
+        monkeypatch.setattr("agy_swap._core.menubar.run", _fake_menubar, raising=False)
         monkeypatch.setattr(cli.os, "geteuid", lambda: 1000, raising=False)
         monkeypatch.setattr(
-            "claude_swap.launch_agent.install",
+            "agy_swap._core.launch_agent.install",
             _record(
                 "install",
                 {
@@ -549,7 +549,7 @@ class TestCLI:
             ),
         )
         monkeypatch.setattr(
-            "claude_swap.launch_agent.uninstall",
+            "agy_swap._core.launch_agent.uninstall",
             _record(
                 "uninstall",
                 {
@@ -563,7 +563,7 @@ class TestCLI:
             ),
         )
         monkeypatch.setattr(
-            "claude_swap.launch_agent.status",
+            "agy_swap._core.launch_agent.status",
             _record(
                 "status",
                 {
@@ -583,11 +583,11 @@ class TestCLI:
                 },
             ),
         )
-        monkeypatch.setattr("claude_swap.launch_agent.service_pid", lambda *a, **k: None)
+        monkeypatch.setattr("agy_swap._core.launch_agent.service_pid", lambda *a, **k: None)
         # The dev venv has no rumps; the service paths must see the extra as present.
         monkeypatch.setattr(cli, "_menubar_extra_missing", lambda: None)
         monkeypatch.setattr(
-            "claude_swap.launch_agent.ensure",
+            "agy_swap._core.launch_agent.ensure",
             _record(
                 "ensure",
                 {
@@ -625,7 +625,7 @@ class TestCLI:
         # worst case: it survives reboots and shows nothing. See issue #310.
         self._service_harness(monkeypatch, ["cswap", "menubar", "--install-service"])
         monkeypatch.setattr(
-            "claude_swap.menubar.framework_build_warning", lambda *a: "3.14 draws nothing"
+            "agy_swap._core.menubar.framework_build_warning", lambda *a: "3.14 draws nothing"
         )
 
         with pytest.raises(SystemExit):
@@ -639,7 +639,7 @@ class TestCLI:
     ):
         self._service_harness(monkeypatch, ["cswap", "menubar", "--install-service"])
         monkeypatch.setattr(
-            "claude_swap.menubar.framework_build_warning", lambda *a: None
+            "agy_swap._core.menubar.framework_build_warning", lambda *a: None
         )
 
         with pytest.raises(SystemExit):
@@ -691,7 +691,7 @@ class TestCLI:
         assert "can only be used with 'menubar'" in capsys.readouterr().err
 
     def _menubar_settings(self, monkeypatch, tmp_path):
-        monkeypatch.setattr("claude_swap.paths.get_backup_root", lambda: tmp_path)
+        monkeypatch.setattr("agy_swap._core.paths.get_backup_root", lambda: tmp_path)
         return tmp_path / "menubar_settings.json"
 
     def test_install_service_auto_switch_turns_the_toggle_on_before_install(
@@ -715,7 +715,7 @@ class TestCLI:
                 "profile_changes": [],
             }
 
-        monkeypatch.setattr("claude_swap.launch_agent.install", fake_install)
+        monkeypatch.setattr("agy_swap._core.launch_agent.install", fake_install)
 
         with pytest.raises(SystemExit) as exc:
             cli.main()
@@ -796,7 +796,7 @@ class TestCLI:
         def failing_install():
             raise RuntimeError("bootstrap failed")
 
-        monkeypatch.setattr("claude_swap.launch_agent.install", failing_install)
+        monkeypatch.setattr("agy_swap._core.launch_agent.install", failing_install)
 
         with pytest.raises(BaseException):
             cli.main()
@@ -839,7 +839,7 @@ class TestCLI:
         # --foreground flag existed (plain `cswap menubar`) still draws the icon
         # instead of trying to start the service it already is.
         seen = self._service_harness(monkeypatch, ["cswap", "menubar"])
-        monkeypatch.setattr("claude_swap.launch_agent.service_pid", lambda *a, **k: os.getpid())
+        monkeypatch.setattr("agy_swap._core.launch_agent.service_pid", lambda *a, **k: os.getpid())
 
         with pytest.raises(SystemExit) as exc:
             cli.main()
@@ -851,7 +851,7 @@ class TestCLI:
     def test_plain_menubar_reports_an_already_running_service(self, monkeypatch, capsys):
         self._service_harness(monkeypatch, ["cswap", "menubar"])
         monkeypatch.setattr(
-            "claude_swap.launch_agent.ensure",
+            "agy_swap._core.launch_agent.ensure",
             lambda **k: self._ensure_payload(action="already-running"),
         )
 
@@ -864,7 +864,7 @@ class TestCLI:
     def test_plain_menubar_says_when_the_start_is_for_this_session_only(self, monkeypatch, capsys):
         self._service_harness(monkeypatch, ["cswap", "menubar"])
         monkeypatch.setattr(
-            "claude_swap.launch_agent.ensure",
+            "agy_swap._core.launch_agent.ensure",
             lambda **k: self._ensure_payload(action="started", start_at_login=False),
         )
 
@@ -879,7 +879,7 @@ class TestCLI:
         # macOS lets the manual start through; the switch governs the login start.
         self._service_harness(monkeypatch, ["cswap", "menubar"])
         monkeypatch.setattr(
-            "claude_swap.launch_agent.ensure",
+            "agy_swap._core.launch_agent.ensure",
             lambda **k: self._ensure_payload(action="started", switched_off=True),
         )
 
@@ -899,7 +899,7 @@ class TestCLI:
             "state": "running", "pid": 4242, "plist": "/tmp/p.plist", "switched_off": True,
             "running_build": None, "installed_build": "1.0.0", "stale_build": False,
         }
-        monkeypatch.setattr("claude_swap.launch_agent.status", lambda *a, **k: status)
+        monkeypatch.setattr("agy_swap._core.launch_agent.status", lambda *a, **k: status)
 
         with pytest.raises(SystemExit):
             cli.main()
@@ -919,7 +919,7 @@ class TestCLI:
     def test_foreground_refuses_while_the_service_is_running(self, monkeypatch, capsys):
         # Two instances would draw two icons over the same accounts.
         seen = self._service_harness(monkeypatch, ["cswap", "menubar", "--foreground"])
-        monkeypatch.setattr("claude_swap.launch_agent.service_pid", lambda *a, **k: 4242)
+        monkeypatch.setattr("agy_swap._core.launch_agent.service_pid", lambda *a, **k: 4242)
 
         with pytest.raises(SystemExit) as exc:
             cli.main()
@@ -969,7 +969,7 @@ class TestCLI:
             at_ensure["restart"] = restart
             return self._ensure_payload(action="restarted", pid=4243)
 
-        monkeypatch.setattr("claude_swap.launch_agent.ensure", fake_ensure)
+        monkeypatch.setattr("agy_swap._core.launch_agent.ensure", fake_ensure)
 
         with pytest.raises(SystemExit) as exc:
             cli.main()
@@ -992,7 +992,7 @@ class TestCLI:
             seen_restart["restart"] = restart
             return self._ensure_payload(action="already-running")
 
-        monkeypatch.setattr("claude_swap.launch_agent.ensure", fake_ensure)
+        monkeypatch.setattr("agy_swap._core.launch_agent.ensure", fake_ensure)
 
         with pytest.raises(SystemExit):
             cli.main()
@@ -1006,7 +1006,7 @@ class TestCLI:
         def failing_ensure(**k):
             raise RuntimeError("bootstrap failed")
 
-        monkeypatch.setattr("claude_swap.launch_agent.ensure", failing_ensure)
+        monkeypatch.setattr("agy_swap._core.launch_agent.ensure", failing_ensure)
 
         with pytest.raises(BaseException):
             cli.main()
@@ -1037,9 +1037,9 @@ class TestCLI:
         import importlib.util
 
         monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-        monkeypatch.setattr("claude_swap.update_check._detect_install_method", lambda: "uv")
+        monkeypatch.setattr("agy_swap._core.update_check._detect_install_method", lambda: "uv")
         assert "uv tool install --force 'claude-swap[menubar]'" in cli._menubar_extra_missing()
-        monkeypatch.setattr("claude_swap.update_check._detect_install_method", lambda: "pipx")
+        monkeypatch.setattr("agy_swap._core.update_check._detect_install_method", lambda: "pipx")
         assert "pipx install --force" in cli._menubar_extra_missing()
         monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
         assert cli._menubar_extra_missing() is None
@@ -1086,8 +1086,8 @@ class TestCLI:
         monkeypatch.setattr(sys, "argv", ["cswap", "purge"])
         monkeypatch.setattr(sys, "platform", platform)
         monkeypatch.setattr(cli.os, "geteuid", lambda: 1000, raising=False)
-        monkeypatch.setattr("claude_swap.launch_agent.uninstall", fake_uninstall)
-        monkeypatch.setattr("claude_swap.update_check.check_for_update", lambda *a, **k: None)
+        monkeypatch.setattr("agy_swap._core.launch_agent.uninstall", fake_uninstall)
+        monkeypatch.setattr("agy_swap._core.update_check.check_for_update", lambda *a, **k: None)
         return calls
 
     def test_purge_also_removes_the_menu_bar_service_on_macos(self, monkeypatch, capsys):
@@ -1118,7 +1118,7 @@ class TestCLI:
     def test_install_service_says_when_the_profile_moved(self, monkeypatch, capsys):
         self._service_harness(monkeypatch, ["cswap", "menubar", "--install-service"])
         monkeypatch.setattr(
-            "claude_swap.launch_agent.install",
+            "agy_swap._core.launch_agent.install",
             lambda **k: {
                 "label": "com.cswap.menubar", "plist": "/tmp/p.plist",
                 "program": ["/tmp/cswap", "menubar", "--foreground"],
@@ -1142,7 +1142,7 @@ class TestCLI:
             "running_build": "1.0.0b1 (3fec656)", "installed_build": "1.0.0b1 (6a2a182)",
             "stale_build": True,
         }
-        monkeypatch.setattr("claude_swap.launch_agent.status", lambda *a, **k: status)
+        monkeypatch.setattr("agy_swap._core.launch_agent.status", lambda *a, **k: status)
 
         with pytest.raises(SystemExit):
             cli.main()
@@ -1165,11 +1165,11 @@ class TestUpdateCheckSetting:
 
     def _run_list(self, backup_root: Path) -> MagicMock:
         check = MagicMock(return_value=None)
-        with patch("claude_swap.cli.ClaudeAccountSwitcher"), \
-             patch("claude_swap.paths.get_backup_root", return_value=backup_root), \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher"), \
+             patch("agy_swap._core.paths.get_backup_root", return_value=backup_root), \
              patch.object(sys, "argv", ["claude-swap", "--list"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", check):
+             patch("agy_swap._core.update_check.check_for_update", check):
             cli.main()
         return check
 
@@ -1177,7 +1177,7 @@ class TestUpdateCheckSetting:
         self._run_list(tmp_path).assert_called_once_with(__version__)
 
     def test_setting_false_skips_the_check(self, tmp_path: Path):
-        from claude_swap.settings import set_setting
+        from agy_swap._core.settings import set_setting
 
         set_setting(tmp_path, "updates.check", "false")
         self._run_list(tmp_path).assert_not_called()
@@ -1189,7 +1189,7 @@ class TestCLICommands:
     def test_status_no_account(self, temp_home: Path):
         """Test status command with no account."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--status"],
+            [sys.executable, "-m", "agy_swap._core", "--status"],
             capture_output=True,
             text=True,
             env=_subprocess_env(HOME=str(temp_home)),
@@ -1200,7 +1200,7 @@ class TestCLICommands:
     def test_list_no_accounts(self, temp_home: Path):
         """Test list command with no accounts."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--list"],
+            [sys.executable, "-m", "agy_swap._core", "--list"],
             capture_output=True,
             text=True,
             input="n\n",  # Answer 'n' to first-run prompt
@@ -1210,14 +1210,14 @@ class TestCLICommands:
 
     def test_add_token_without_email_dispatches_with_none(self, temp_home: Path, capsys):
         """--add-token without --email should dispatch with email=None (defaulted by switcher)."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         with patch.object(
             sys, "argv", ["claude-swap", "--add-token", "sk-ant-oat01-abc"],
         ), patch.object(
             ClaudeAccountSwitcher, "add_account_from_token"
         ) as mock_add, patch(
-            "claude_swap.update_check.check_for_update", return_value=None
+            "agy_swap._core.update_check.check_for_update", return_value=None
         ):
             cli.main()
 
@@ -1235,7 +1235,7 @@ class TestCLICommands:
 
     def test_add_token_dispatches_to_switcher(self, temp_home: Path, capsys):
         """--add-token with --email should call add_account_from_token."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         with patch.object(
             sys, "argv",
@@ -1243,7 +1243,7 @@ class TestCLICommands:
         ), patch.object(
             ClaudeAccountSwitcher, "add_account_from_token"
         ) as mock_add, patch(
-            "claude_swap.update_check.check_for_update", return_value=None
+            "agy_swap._core.update_check.check_for_update", return_value=None
         ):
             cli.main()
 
@@ -1253,7 +1253,7 @@ class TestCLICommands:
 
     def test_add_token_with_slot(self, temp_home: Path, capsys):
         """--add-token --slot should forward slot to add_account_from_token."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         with patch.object(
             sys, "argv",
@@ -1261,7 +1261,7 @@ class TestCLICommands:
         ), patch.object(
             ClaudeAccountSwitcher, "add_account_from_token"
         ) as mock_add, patch(
-            "claude_swap.update_check.check_for_update", return_value=None
+            "agy_swap._core.update_check.check_for_update", return_value=None
         ):
             cli.main()
 
@@ -1298,12 +1298,12 @@ class TestCLICommands:
     ):
         """A bare `login` signs in to another account; `login <num|email>`
         names a stored one."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         with patch.object(sys, "argv", ["claude-swap", *argv]), patch.object(
             ClaudeAccountSwitcher, "login_account"
         ) as mock_login, patch(
-            "claude_swap.update_check.check_for_update", return_value=None
+            "agy_swap._core.update_check.check_for_update", return_value=None
         ):
             cli.main()
 
@@ -1333,7 +1333,7 @@ class TestCLICommands:
     def test_add_token_in_help(self):
         """The add-token subcommand and the still-visible --email modifier appear."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -1371,8 +1371,8 @@ class TestRunCommand:
                     require_session,
                 ))
 
-        with patch("claude_swap.session.SessionManager", FakeSessionManager), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", FakeSessionManager), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=MagicMock(backup_dir=self.backup_dir,
                                           **switcher_attrs)), \
              patch("os.geteuid", return_value=1000, create=True), \
@@ -1444,7 +1444,7 @@ class TestRunCommand:
 
     def test_main_help_mentions_run(self):
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -1453,7 +1453,7 @@ class TestRunCommand:
 
     def test_main_help_mentions_alias(self):
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -1473,12 +1473,12 @@ class TestRunCommand:
                 share_history=None,
                 require_session=False,
             ):
-                from claude_swap.exceptions import SessionError
+                from agy_swap._core.exceptions import SessionError
 
                 raise SessionError("boom")
 
-        with patch("claude_swap.session.SessionManager", FailingSessionManager), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", FailingSessionManager), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=MagicMock(backup_dir=self.backup_dir)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "2"]):
@@ -1500,8 +1500,8 @@ class TestRunCommand:
                 print("a bootstrap notice")
                 warning("a bootstrap warning")
 
-        with patch("claude_swap.session.SessionManager", PrintingSessionManager), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", PrintingSessionManager), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=MagicMock(backup_dir=self.backup_dir)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "2"]):
@@ -1534,7 +1534,7 @@ class TestRunCommand:
             from types import SimpleNamespace
             from unittest.mock import patch
 
-            from claude_swap import cli
+            from agy_swap._core import cli
 
             switcher = SimpleNamespace(
                 backup_dir=Path.cwd(),
@@ -1544,8 +1544,8 @@ class TestRunCommand:
             )
             argv = ["cswap", "run", "--", sys.argv[1], "--output-format", "stream-json"]
             # Python stands in for claude; the handoff itself is the real one.
-            with patch("claude_swap.cli.ClaudeAccountSwitcher", return_value=switcher), \\
-                 patch("claude_swap.session.shutil.which", return_value=sys.executable), \\
+            with patch("agy_swap._core.cli.ClaudeAccountSwitcher", return_value=switcher), \\
+                 patch("agy_swap._core.session.shutil.which", return_value=sys.executable), \\
                  patch.object(sys, "argv", argv):
                 cli.main()
         """)
@@ -1615,10 +1615,10 @@ class TestSubcommandAliases:
 
     def test_switch_subcommand_dispatches_switch_to(self):
         """`cswap switch 2` reaches switch_to("2")."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "switch", "2"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         switcher_cls.return_value.switch_to.assert_called_once_with(
             "2", json_output=False, force=False
@@ -1626,10 +1626,10 @@ class TestSubcommandAliases:
 
     def test_bare_switch_subcommand_dispatches_switch(self):
         """`cswap switch` reaches switch() (rotate)."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "switch"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         switcher_cls.return_value.switch.assert_called_once_with(
             strategy=None, json_output=False, models=(), model_source=None
@@ -1638,10 +1638,10 @@ class TestSubcommandAliases:
     def test_list_subcommand_with_json(self):
         """`cswap list --json` reaches list_accounts(json_output=True)."""
         payload = {"schemaVersion": 1, "accounts": []}
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "list", "--json"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.list_accounts.return_value = payload
             cli.main()
         switcher_cls.return_value.list_accounts.assert_called_once_with(
@@ -1666,8 +1666,8 @@ class TestSubcommandAliases:
             ):
                 calls.append((identifier, claude_args, share))
 
-        with patch("claude_swap.session.SessionManager", FakeSessionManager), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", FakeSessionManager), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=MagicMock(backup_dir=tmp_path)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "2"]):
@@ -1677,7 +1677,7 @@ class TestSubcommandAliases:
     def test_help_subcommand_prints_help(self):
         """`cswap help` exits 0 and prints help (with subcommand docs)."""
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "help"],
+            [sys.executable, "-m", "agy_swap._core", "help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -1708,10 +1708,10 @@ class TestJsonOutputCli:
 
     def test_list_json_serialized_to_stdout(self, capsys):
         payload = {"schemaVersion": 1, "activeAccountNumber": None, "accounts": []}
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--list", "--json"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.list_accounts.return_value = payload
             cli.main()
 
@@ -1723,10 +1723,10 @@ class TestJsonOutputCli:
 
     def test_switch_json_forwarded_and_serialized(self, capsys):
         payload = {"schemaVersion": 1, "switched": True}
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--switch", "--json"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.switch.return_value = payload
             cli.main()
 
@@ -1739,13 +1739,13 @@ class TestJsonOutputCli:
         """Additive models/modelSource fields make a model-steered pick
         auditable from scripts too."""
         payload = {"schemaVersion": 1, "switched": True}
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", [
                  "claude-swap", "--switch", "--strategy", "best",
                  "--model", "Fable", "--json",
              ]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.switch.return_value = payload
             cli.main()
 
@@ -1755,12 +1755,12 @@ class TestJsonOutputCli:
         assert out["switched"] is True
 
     def test_error_envelope_on_stdout_with_exit_1(self, capsys):
-        from claude_swap.exceptions import ConfigError
+        from agy_swap._core.exceptions import ConfigError
 
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", "--status", "--json"]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.status.side_effect = ConfigError("nope")
             with pytest.raises(SystemExit) as excinfo:
                 cli.main()
@@ -1788,7 +1788,7 @@ class TestAutoCommand:
             type(self).instances.append(self)
 
         def tick(self):
-            from claude_swap.autoswitch import TickOutcome
+            from agy_swap._core.autoswitch import TickOutcome
 
             return type(self).tick_outcome or TickOutcome.NO_ACTION
 
@@ -1804,7 +1804,7 @@ class TestAutoCommand:
         self.FakeEngine.tick_outcome = None
 
     def _run(self, argv: list[str], temp_home):
-        with patch("claude_swap.autoswitch.AutoSwitchEngine", self.FakeEngine), \
+        with patch("agy_swap._core.autoswitch.AutoSwitchEngine", self.FakeEngine), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "auto", *argv]):
             with pytest.raises(SystemExit) as excinfo:
@@ -1812,19 +1812,19 @@ class TestAutoCommand:
         return excinfo.value.code
 
     def test_once_exit_code_switched(self, temp_home):
-        from claude_swap.autoswitch import TickOutcome
+        from agy_swap._core.autoswitch import TickOutcome
 
         self.FakeEngine.tick_outcome = TickOutcome.SWITCHED
         assert self._run(["--once"], temp_home) == 0
 
     def test_once_exit_code_no_action(self, temp_home):
-        from claude_swap.autoswitch import TickOutcome
+        from agy_swap._core.autoswitch import TickOutcome
 
         self.FakeEngine.tick_outcome = TickOutcome.NO_ACTION
         assert self._run(["--once"], temp_home) == 2
 
     def test_once_exit_code_blocked(self, temp_home):
-        from claude_swap.autoswitch import TickOutcome
+        from agy_swap._core.autoswitch import TickOutcome
 
         self.FakeEngine.tick_outcome = TickOutcome.BLOCKED
         assert self._run(["--once"], temp_home) == 3
@@ -1834,7 +1834,7 @@ class TestAutoCommand:
         assert self.FakeEngine.instances  # loop path constructed the engine
 
     def test_flags_override_settings_json(self, temp_home):
-        from claude_swap.paths import get_backup_root
+        from agy_swap._core.paths import get_backup_root
 
         backup = get_backup_root()
         backup.mkdir(parents=True, exist_ok=True)
@@ -1848,7 +1848,7 @@ class TestAutoCommand:
         assert engine.settings.cooldown_seconds == 42.0  # settings.json kept
 
     def test_weekly_threshold_flag_overrides_settings_json(self, temp_home):
-        from claude_swap.paths import get_backup_root
+        from agy_swap._core.paths import get_backup_root
 
         backup = get_backup_root()
         backup.mkdir(parents=True, exist_ok=True)
@@ -1865,7 +1865,7 @@ class TestAutoCommand:
         """Both lines come from the one settings object the engine holds —
         `--threshold 85` must not drop a configured weekly line (the anchor
         bug yunjeongiya hit on #355 came from two sources of truth)."""
-        from claude_swap.paths import get_backup_root
+        from agy_swap._core.paths import get_backup_root
 
         backup = get_backup_root()
         backup.mkdir(parents=True, exist_ok=True)
@@ -1892,7 +1892,7 @@ class TestAutoCommand:
         assert self.FakeEngine.instances[-1].dry_run is True
 
     def test_json_stdout_is_pure_jsonl(self, temp_home, capsys):
-        from claude_swap.autoswitch import NoSwitchEvent, TickOutcome
+        from agy_swap._core.autoswitch import NoSwitchEvent, TickOutcome
 
         class EmittingEngine(self.FakeEngine):
             def tick(self):
@@ -1900,7 +1900,7 @@ class TestAutoCommand:
                 self.on_event(NoSwitchEvent(reason="cooldown"))
                 return TickOutcome.NO_ACTION
 
-        with patch("claude_swap.autoswitch.AutoSwitchEngine", EmittingEngine), \
+        with patch("agy_swap._core.autoswitch.AutoSwitchEngine", EmittingEngine), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "auto", "--once", "--json"]):
             with pytest.raises(SystemExit):
@@ -1929,7 +1929,7 @@ class TestAutoCommand:
 
     def test_main_help_mentions_auto(self):
         result = subprocess.run(
-            [sys.executable, "-m", "claude_swap", "--help"],
+            [sys.executable, "-m", "agy_swap._core", "--help"],
             capture_output=True,
             text=True,
             env=_subprocess_env(),
@@ -1937,9 +1937,9 @@ class TestAutoCommand:
         assert "auto" in result.stdout
 
     def test_switcher_error_exits_1(self, temp_home, capsys):
-        from claude_swap.exceptions import ConfigError
+        from agy_swap._core.exceptions import ConfigError
 
-        with patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    side_effect=ConfigError("nope")), \
              patch.object(sys, "argv", ["claude-swap", "auto", "--once"]):
             with pytest.raises(SystemExit) as excinfo:
@@ -1992,7 +1992,7 @@ class TestUnclaimedCommand:
         assert exc.value.code == 1
 
     def test_dispatched_from_main(self, temp_home):
-        with patch("claude_swap.cli._unclaimed_command") as fn, \
+        with patch("agy_swap._core.cli._unclaimed_command") as fn, \
              patch.object(sys, "argv", ["claude-swap", "unclaimed", "--purge", "x"]):
             cli.main()
         fn.assert_called_once_with(["--purge", "x"])
@@ -2019,7 +2019,7 @@ class TestMapCommand:
         return switcher
 
     def test_map_account_to_path(self, temp_home, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         self._seeded_switcher_env(temp_home)
         target = temp_home / "proj"
         target.mkdir()
@@ -2034,7 +2034,7 @@ class TestMapCommand:
         assert "Mapped" in capsys.readouterr().out
 
     def test_map_nonexistent_path_warns_but_maps(self, temp_home, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         self._seeded_switcher_env(temp_home)
         target = temp_home / "not-created-yet"
 
@@ -2045,7 +2045,7 @@ class TestMapCommand:
         assert "is not an existing directory" in capsys.readouterr().out
 
     def test_map_by_email_defaults_to_cwd(self, temp_home, monkeypatch, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         self._seeded_switcher_env(temp_home)
         cwd = temp_home / "here"
         cwd.mkdir()
@@ -2072,7 +2072,7 @@ class TestMapCommand:
         assert "No directory mappings yet" in capsys.readouterr().out
 
     def test_map_list_shows_entries(self, temp_home, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         switcher = self._seeded_switcher_env(temp_home)
         target = temp_home / "proj"
         target.mkdir()
@@ -2089,8 +2089,8 @@ class TestMapCommand:
 
     @pytest.mark.parametrize("mode, tagged", [("auto", True), ("off", False)])
     def test_map_list_org_tag_follows_ui_org_tag(self, temp_home, capsys, mode, tagged):
-        from claude_swap.mappings import MappingStore
-        from claude_swap.settings import settings_path
+        from agy_swap._core.mappings import MappingStore
+        from agy_swap._core.settings import settings_path
         switcher = self._seeded_switcher_env(temp_home)
         data = switcher._get_sequence_data()
         data["accounts"]["3"] = {
@@ -2109,7 +2109,7 @@ class TestMapCommand:
         assert ("[personal]" in capsys.readouterr().out) is tagged
 
     def test_map_list_flags_removed_account(self, temp_home, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         switcher = self._seeded_switcher_env(temp_home)
         target = temp_home / "proj"
         target.mkdir()
@@ -2122,7 +2122,7 @@ class TestMapCommand:
         assert "account removed" in capsys.readouterr().out
 
     def test_unmap_removes(self, temp_home, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
         switcher = self._seeded_switcher_env(temp_home)
         target = temp_home / "proj"
         target.mkdir()
@@ -2145,13 +2145,13 @@ class TestMapCommand:
 
     def test_map_dispatched_from_main(self, temp_home):
         """`cswap map` routes through main() to _map_command."""
-        with patch("claude_swap.cli._map_command") as map_fn, \
+        with patch("agy_swap._core.cli._map_command") as map_fn, \
              patch.object(sys, "argv", ["claude-swap", "map", "2", "/tmp/x"]):
             cli.main()
         map_fn.assert_called_once_with(["2", "/tmp/x"])
 
     def test_unmap_dispatched_from_main(self, temp_home):
-        with patch("claude_swap.cli._unmap_command") as unmap_fn, \
+        with patch("agy_swap._core.cli._unmap_command") as unmap_fn, \
              patch.object(sys, "argv", ["claude-swap", "unmap", "/tmp/x"]):
             cli.main()
         unmap_fn.assert_called_once_with(["/tmp/x"])
@@ -2272,7 +2272,7 @@ class TestAliasCommand:
         assert exc.value.code == 1
 
     def test_dispatched_from_main(self, temp_home):
-        with patch("claude_swap.cli._alias_command") as alias_fn, \
+        with patch("agy_swap._core.cli._alias_command") as alias_fn, \
              patch.object(sys, "argv", ["claude-swap", "alias", "2", "dev"]):
             cli.main()
         alias_fn.assert_called_once_with(["2", "dev"])
@@ -2348,7 +2348,7 @@ class TestRunAutoResolve:
         return sw
 
     def test_mapped_dir_runs_resolved_account(self, tmp_path, monkeypatch):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "work" / "client-app"
         repo.mkdir(parents=True)
@@ -2367,8 +2367,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run"]):
@@ -2379,7 +2379,7 @@ class TestRunAutoResolve:
         """The slot number alone names whichever account holds it later. The
         email and organisation UUID of the mapping go with it, so the launch
         can refuse a slot that was renumbered in between."""
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "work" / "client-app"
         repo.mkdir(parents=True)
@@ -2403,8 +2403,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run"]):
@@ -2419,8 +2419,8 @@ class TestRunAutoResolve:
         backup.mkdir()
         calls = []
         monkeypatch.chdir(tmp_path)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "3"]):
@@ -2428,7 +2428,7 @@ class TestRunAutoResolve:
         assert ("identity", None) in calls
 
     def test_mapped_subdir_inherits(self, tmp_path, monkeypatch):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "work"
         sub = repo / "client" / "src"
@@ -2443,8 +2443,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(sub)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run"]):
@@ -2458,8 +2458,8 @@ class TestRunAutoResolve:
         scratch.mkdir()
         calls = []
         monkeypatch.chdir(scratch)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run"]):
@@ -2470,7 +2470,7 @@ class TestRunAutoResolve:
         assert "No account mapped" in captured.err
 
     def test_removed_account_falls_back_with_warning(self, tmp_path, monkeypatch, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -2479,8 +2479,8 @@ class TestRunAutoResolve:
         MappingStore(backup).set(repo, "ghost@co.com", "")
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run"]):
@@ -2498,8 +2498,8 @@ class TestRunAutoResolve:
         scratch.mkdir()
         calls = []
         monkeypatch.chdir(scratch)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "--require-session"]):
@@ -2516,7 +2516,7 @@ class TestRunAutoResolve:
         assert "launching the default account" not in captured.err
 
     def test_require_session_refuses_removed_account(self, tmp_path, monkeypatch, capsys):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -2525,8 +2525,8 @@ class TestRunAutoResolve:
         MappingStore(backup).set(repo, "ghost@co.com", "")
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "--require-session"]):
@@ -2544,7 +2544,7 @@ class TestRunAutoResolve:
 
     def test_require_session_still_runs_a_mapped_dir(self, tmp_path, monkeypatch):
         """A directory that resolves leaves the flag to SessionManager.run."""
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -2558,8 +2558,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "--require-session"]):
@@ -2573,8 +2573,8 @@ class TestRunAutoResolve:
         backup.mkdir()
         calls = []
         monkeypatch.chdir(tmp_path)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, {"accounts": {}, "sequence": []})), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "3"]):
@@ -2582,7 +2582,7 @@ class TestRunAutoResolve:
         assert ("run", "3", [], True, None) in calls
 
     def test_no_account_forwards_tail(self, tmp_path, monkeypatch):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -2596,8 +2596,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "--", "--resume"]):
@@ -2606,7 +2606,7 @@ class TestRunAutoResolve:
 
     def test_no_account_forwards_share_history(self, tmp_path, monkeypatch):
         """--share-history survives the mapped-account resolution path."""
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -2620,8 +2620,8 @@ class TestRunAutoResolve:
         }
         calls = []
         monkeypatch.chdir(repo)
-        with patch("claude_swap.session.SessionManager", self._fake_manager(calls)), \
-             patch("claude_swap.cli.ClaudeAccountSwitcher",
+        with patch("agy_swap._core.session.SessionManager", self._fake_manager(calls)), \
+             patch("agy_swap._core.cli.ClaudeAccountSwitcher",
                    return_value=self._fake_switcher(backup, seq)), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "run", "--share-history"]):
@@ -2634,10 +2634,10 @@ class TestDisableEnableDispatch:
     --enable-account flags) forward to switcher.set_account_disabled."""
 
     def _run(self, argv):
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", *argv]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         return switcher_cls.return_value
 
@@ -2673,10 +2673,10 @@ class TestEmptyValueArguments:
     """
 
     def _run(self, argv, capsys):
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", *argv]), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             code = 0
             try:
                 cli.main()
@@ -2724,7 +2724,7 @@ class TestEmptyValueArguments:
 
     def test_a_whitespace_only_path_is_still_a_path(self, capsys):
         """A filename of spaces is legal on POSIX; only an empty value is rejected."""
-        with patch("claude_swap.transfer.export_accounts") as export_accounts:
+        with patch("agy_swap._core.transfer.export_accounts") as export_accounts:
             code, captured, _ = self._run(["export", " "], capsys)
         assert code == 0, captured.err
         assert export_accounts.call_args.args[1] == " "
@@ -2758,11 +2758,11 @@ def test_importing_the_module_allocates_no_temp_dir(tmp_path, tmp_path_factory):
 
 class TestImportUsageCli:
     def _dispatch(self, argv):
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
-             patch("claude_swap.transfer.import_usage") as import_fn, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
+             patch("agy_swap._core.transfer.import_usage") as import_fn, \
              patch.object(sys, "argv", argv), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             cli.main()
         return switcher_cls, import_fn
 
@@ -2811,12 +2811,12 @@ class TestPersonAtTerminal:
     def _run(argv: list[str], *, tty: bool) -> bool:
         """Run ``cswap <argv>`` with stdin and stderr as terminals or not, and
         return the ``interactive`` value the switcher was built with."""
-        with patch("claude_swap.cli.ClaudeAccountSwitcher") as switcher_cls, \
+        with patch("agy_swap._core.cli.ClaudeAccountSwitcher") as switcher_cls, \
              patch.object(sys, "argv", ["claude-swap", *argv]), \
              patch.object(sys.stdin, "isatty", return_value=tty), \
              patch.object(sys.stderr, "isatty", return_value=tty), \
              patch("os.geteuid", return_value=1000, create=True), \
-             patch("claude_swap.update_check.check_for_update", return_value=None):
+             patch("agy_swap._core.update_check.check_for_update", return_value=None):
             switcher_cls.return_value.list_accounts.return_value = {}
             cli.main()
         return switcher_cls.call_args.kwargs["interactive"]

@@ -9,7 +9,7 @@ from io import StringIO
 
 import pytest
 
-from claude_swap import printer
+from agy_swap._core import printer
 from tests.conftest import _deterministic_colour
 
 
@@ -164,7 +164,7 @@ class TestLinePrinters:
 
 
 def test_force_color_overrides_and_restores():
-    from claude_swap import printer
+    from agy_swap._core import printer
     saved = printer._colors_enabled
     try:
         printer._colors_enabled = False

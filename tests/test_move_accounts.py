@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import macos_keychain, oauth
-from claude_swap.credentials import CredentialStore
-from claude_swap.exceptions import (
+from agy_swap._core import macos_keychain, oauth
+from agy_swap._core.credentials import CredentialStore
+from agy_swap._core.exceptions import (
     AccountNotFoundError,
     ConfigError,
     CredentialError,
@@ -18,9 +18,9 @@ from claude_swap.exceptions import (
     SessionError,
     ValidationError,
 )
-from claude_swap.models import Platform
-from claude_swap.session import keychain_service_name
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core.models import Platform
+from agy_swap._core.session import keychain_service_name
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 
 class TestMoveAccount:
@@ -99,7 +99,7 @@ class TestMoveAccount:
             def release(self):
                 pass
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", SpyLock)
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", SpyLock)
         switcher.move_account("2", "5")
 
         assert entered == [switcher.lock_file]
@@ -142,7 +142,7 @@ class TestMoveAccount:
             def release(self):
                 pass
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", SpyLock)
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", SpyLock)
         num_src, num_target, swapped = switcher.move_account("1", "2")
 
         assert (num_src, num_target, swapped) == ("1", "2", True)
@@ -263,7 +263,7 @@ class TestMoveAccount:
         ever reached — and raises ``ConfigError`` instead. The invariant
         this test exists to pin (nothing committed, the stale item
         survives) is unchanged; only which guard catches it first is."""
-        from claude_swap.credentials import SECURITY_SERVICE
+        from agy_swap._core.credentials import SECURITY_SERVICE
 
         switcher = ClaudeAccountSwitcher()
         self._write(switcher, sample_sequence_data)
@@ -801,7 +801,7 @@ class TestMoveKeepsARefreshedLoginWithItsAccount:
             return oauth.RefreshOutcome(_ROTATED, None)
 
         with patch(
-            "claude_swap.oauth.try_refresh_oauth_credentials",
+            "agy_swap._core.oauth.try_refresh_oauth_credentials",
             side_effect=reply_during_a_move,
         ):
             outcome = switcher.consume_backup_grant("2", self.EMAIL, _STORED)

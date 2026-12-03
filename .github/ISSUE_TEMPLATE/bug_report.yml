@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in cswap isn't working right
+description: Something in agyswap isn't working right
 labels: [bug]
 body:
   - type: textarea
@@ -7,22 +7,21 @@ body:
     attributes:
       label: What happened?
       description: What did you do, what did you see, and what did you expect instead?
-      placeholder: Ran `cswap switch 2`, got ... — expected ...
+      placeholder: Ran `agyswap switch 2`, got ... — expected ...
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: cswap version and install method
-      description: Output of `cswap --version`, and whether you installed with uv, pipx, or from source.
-      placeholder: cswap 1.0.0, installed with uv
+      label: agyswap version and install method
+      description: Include the output of `agyswap --version` and the command you used to install it.
+      placeholder: agyswap 0.1.0, installed with uv
     validations:
       required: true
   - type: dropdown
     id: os
     attributes:
       label: Operating system
-      description: Credentials are stored differently per platform, so this matters a lot.
       options:
         - macOS
         - Linux
@@ -31,23 +30,23 @@ body:
     validations:
       required: true
   - type: dropdown
-    id: claude-code
+    id: interface
     attributes:
-      label: How do you run Claude Code?
+      label: Where did you see the issue?
       multiple: true
       options:
-        - CLI (terminal)
-        - VS Code extension
-        - Desktop app
+        - CLI
+        - Terminal dashboard or watch screen
+        - macOS menu bar
   - type: input
-    id: claude-code-version
+    id: antigravity-version
     attributes:
-      label: Claude Code version
-      description: Output of `claude --version`, if you know it. cswap depends on how Claude Code stores its login, which changes between versions.
-      placeholder: 2.1.319
+      label: Antigravity CLI version
+      description: Include the output of `agy --version`.
+      placeholder: 1.5.22
   - type: textarea
     id: logs
     attributes:
       label: Command output or logs
-      description: Paste the failing command's output — `cswap list` for account-state issues, `cswap auto` log lines for auto-switch issues. Re-running the command with `--debug` adds detail. Formatted automatically, no backticks needed. Please redact emails/account identifiers, and never paste access/refresh tokens, API keys, setup tokens, or credential-file/Keychain contents.
+      description: Paste the failing command's output with any account identifiers redacted. Keep sign-in codes, tokens, API keys, and credential-file contents private.
       render: shell
