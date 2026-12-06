@@ -595,9 +595,12 @@ def test_terminal_list_uses_cswap_bars(home, monkeypatch, capsys):
 async def test_watch_draws_cache_then_updates_active_account_while_another_waits(home, monkeypatch):
     from agy_swap.tui import AgySwapApp
 
-    for name in ("personal", "work"):
-        profiles.create_profile(name)
-        profiles.usage_for(name, "agy", runner=FakeAgy())
+    old = time.time() - profiles.USAGE_CACHE_SECONDS - 1
+    with monkeypatch.context() as clock:
+        clock.setattr(profiles.time, "time", lambda: old)
+        for name in ("personal", "work"):
+            profiles.create_profile(name)
+            profiles.usage_for(name, "agy", runner=FakeAgy())
     profiles.set_default("work")
     release_work, work_started = Event(), Event()
     release_personal, personal_started = Event(), Event()
@@ -620,6 +623,15 @@ async def test_watch_draws_cache_then_updates_active_account_while_another_waits
     app = AgySwapApp(AgySwitcher(), start="watch")
     async with app.run_test(size=(110, 30)) as pilot:
         try:
+            await app.workers.wait_for_complete()
+            app.request_refresh()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert values(app) == {"personal": 48.0, "work": 48.0}
+            assert not work_started.is_set()
+            assert not personal_started.is_set()
+            assert runner.calls == []
+            await pilot.press("f")
             assert await asyncio.to_thread(work_started.wait, 5)
             await pilot.pause()
             assert values(app) == {"personal": 48.0, "work": 48.0}
@@ -654,16 +666,17 @@ async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert isinstance(app.screen, WatchScreen)
+        assert app.screen.active_bindings["f"].binding.show
         cards = list(app.screen.query(AccountCard))
         assert len(cards) == 2
-        assert "Gemini · 5-hour" in cards[0].render().plain
-        assert "48%" in cards[0].render().plain
-        assert len(runner.usage_calls) == 2
+        assert "usage unavailable" in cards[0].render().plain
+        assert runner.calls == []
         runner.usage_stdout = SIGNED_IN_USAGE.replace("0.52", "0.68")
         await pilot.press("f")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert len(runner.usage_calls) == 4
+        assert len(runner.usage_calls) == 2
+        assert "Gemini · 5-hour" in app.screen.query(AccountCard).first().render().plain
         assert "32%" in app.screen.query(AccountCard).first().render().plain
         await pilot.press("s", "down", "enter")
         await app.workers.wait_for_complete()
@@ -703,6 +716,8 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     profiles.create_profile("work")
     profiles.create_profile("personal")
     profiles.set_default("personal")
+    for name in ("work", "personal"):
+        profiles.usage_for(name, "agy", runner=FakeAgy())
     runner = FakeAgy()
     monkeypatch.setattr(profiles.subprocess, "run", runner)
     menus = []
@@ -755,11 +770,12 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     assert any(title.startswith("Manual switching") for title in items)
     assert "Switch to best" not in items
     assert [item.title for item in items["Add account"].items] == ["Sign in to another account…"]
-    assert len(runner.usage_calls) == 2
+    menu.on_refresh_tick(None)
+    assert runner.calls == []
     runner.usage_stdout = SIGNED_IN_USAGE.replace("0.52", "0.68")
     items["Refresh now"].callback(None)
     menu.on_sync_tick(None)
-    assert len(runner.usage_calls) == 4
+    assert len(runner.usage_calls) == 2
     assert "32%" in menu.title
     items["Rotate to next"].callback(None)
     assert profiles.default_profile() == "work"
@@ -768,6 +784,7 @@ def test_native_menu_shares_usage_and_manual_rotation(home, monkeypatch, capsys)
     accounts.reorder("work", "1")
     work.callback(None)
     assert profiles.default_profile() == "work"
+    assert len(runner.usage_calls) == 2
 
 
 def test_format_reset():

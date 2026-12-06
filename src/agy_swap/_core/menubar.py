@@ -802,11 +802,7 @@ def run(switcher, *, manual_program: list[str] | None = None,
             super().__init__(ICON, quit_button=None)
             self.switcher = switcher
             self.settings = MenuBarSettings.load(settings_path)
-            # The supported paced read path: per refresh it fetches only the
-            # active account plus (at most once per freshness window) one stale
-            # alternate, so an open menu costs O(1) requests per window instead
-            # of a full pass per tick — which kept every token at its per-account
-            # rate-limit edge. Reused across refreshes to hold its pacing state.
+            # Keep one source so consecutive menu snapshots can reconcile readings.
             self._snapshot_source = snapshot_source if snapshot_source is not None else SnapshotSource(switcher)
             self.snapshot = dict(EMPTY_SNAPSHOT)
             self._dirty = False
@@ -834,7 +830,7 @@ def run(switcher, *, manual_program: list[str] | None = None,
             self.refresh_timer.start()
             self.sync_timer = rumps.Timer(self.on_sync_tick, 1)
             self.sync_timer.start()
-            self.refresh_async(full=manual)
+            self.refresh_async()
             if not manual and self.settings.auto_switch_enabled:
                 self._start_engine()
 
@@ -1228,7 +1224,7 @@ def run(switcher, *, manual_program: list[str] | None = None,
             scoped_item.state = 1 if self.settings.title_scoped else 0
             menu.add(scoped_item)
 
-            interval = rumps.MenuItem("Refresh interval")
+            interval = rumps.MenuItem("Check saved quota" if manual else "Refresh interval")
             labels = {30: "30 seconds", 60: "60 seconds", 300: "5 minutes"}
             for secs in REFRESH_CHOICES:
                 choice = rumps.MenuItem(labels[secs], callback=self._make_interval(secs))

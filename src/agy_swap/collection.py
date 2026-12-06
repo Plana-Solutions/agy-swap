@@ -151,12 +151,13 @@ class AgySwitcher:
 
 
 class AgySnapshotSource(SnapshotSource):
-    """Apply the same manual refresh as the Antigravity quota commands."""
+    """Read saved quota until the user explicitly requests a fresh check."""
 
     def _take_snapshot(
         self, *, full: bool, store_only: bool,
         on_update: Callable[[AccountsSnapshot], None] | None,
     ) -> AccountsSnapshot:
+        refresh = full and not store_only
         return self.switcher.accounts_snapshot(
-            fetch=set() if store_only else None, refresh=full and not store_only, on_update=on_update,
+            fetch=None if refresh else set(), refresh=refresh, on_update=on_update,
         )

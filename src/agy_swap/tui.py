@@ -5,10 +5,12 @@ from __future__ import annotations
 from functools import partial
 from pathlib import Path
 
+from textual.binding import Binding
+
 from agy_swap._core import tui as shared_tui
 from agy_swap._core.models import AccountSnapshot
 from agy_swap._core.tui import app as shared_app
-from agy_swap._core.tui.dashboard import DashboardScreen, MenuEntries
+from agy_swap._core.tui.dashboard import DashboardScreen, MenuEntries, WatchScreen
 from agy_swap._core.tui.modals import ConfirmModal
 from agy_swap._core.tui.widgets import AccountsPanel
 
@@ -21,6 +23,7 @@ class AgyAccountsPanel(AccountsPanel):
 
 class AgyDashboardScreen(DashboardScreen):
     ACCOUNTS_PANEL = AgyAccountsPanel
+    BINDINGS = [Binding("f", "app.refresh_full", "Refresh quota")]
 
     def __init__(self) -> None:
         super().__init__()
@@ -50,13 +53,17 @@ class AgyDashboardScreen(DashboardScreen):
             await self._pop_menu()
 
 
+class AgyWatchScreen(WatchScreen):
+    BINDINGS = [Binding("f", "app.refresh_full", "Refresh quota")]
+
+
 class AgySwapApp(shared_app.CswapApp):
     TITLE = "agyswap"
     CSS_PATH = Path(shared_app.__file__).with_name("cswap.tcss")
     DASHBOARD_SCREEN = AgyDashboardScreen
     SNAPSHOT_SOURCE = AgySnapshotSource
     SIGNIN_COMMAND = "agyswap login"
-    REFRESH_ON_START = True
+    WATCH_SCREEN = AgyWatchScreen
 
     def __init__(self, switcher: AgySwitcher, **kwargs) -> None:
         super().__init__(switcher, **kwargs)

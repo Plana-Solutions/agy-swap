@@ -37,7 +37,7 @@ class CswapApp(App):
     DASHBOARD_SCREEN = DashboardScreen
     SNAPSHOT_SOURCE = SnapshotSource
     SIGNIN_COMMAND = "cswap login"
-    REFRESH_ON_START = False
+    WATCH_SCREEN = WatchScreen
     # No command palette: actions live in the dashboard's nested menu, in
     # their own context — not in a global searchable list.
     ENABLE_COMMAND_PALETTE = False
@@ -67,7 +67,7 @@ class CswapApp(App):
         self._detected = detected  # terminal background sensed pre-driver, or None
         self.source = self.SNAPSHOT_SOURCE(switcher)
         self._store_only = False
-        self._full_next = self.REFRESH_ON_START
+        self._full_next = False
         self._normal_refreshing = False
         self._store_refreshing = False
         self._normal_started_at: float | None = None
@@ -101,7 +101,7 @@ class CswapApp(App):
         self.push_screen(self.DASHBOARD_SCREEN())
         if self._start == "watch":
             # Stacked over the dashboard so Esc lands there, not on exit.
-            self.push_screen(WatchScreen())
+            self.push_screen(self.WATCH_SCREEN())
         self.set_interval(self.POLL_INTERVAL_S, self._tick)
         self.set_interval(1.0, self._update_refresh_status)
         self._tick()
@@ -453,7 +453,7 @@ class CswapApp(App):
     def action_open_watch(self) -> None:
         if isinstance(self.screen, WatchScreen):
             return
-        self.push_screen(WatchScreen())
+        self.push_screen(self.WATCH_SCREEN())
 
     def tag_shown(self, acc: AccountSnapshot) -> bool:
         """Whether ``ui.orgTag`` draws ``acc``'s org tag in any TUI account view."""
