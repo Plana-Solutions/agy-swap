@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from claude_swap.cache import MISSING, read_cache, write_cache
+from agy_swap._core.cache import MISSING, read_cache, write_cache
 
 
 class TestReadCache:

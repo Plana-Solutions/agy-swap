@@ -13,22 +13,22 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from claude_swap import list_view, printer
-from claude_swap.json_output import USAGE_API_KEY, USAGE_RELOGIN_REQUIRED
-from claude_swap.switcher import (
+from agy_swap._core import list_view, printer
+from agy_swap._core.json_output import USAGE_API_KEY, USAGE_RELOGIN_REQUIRED
+from agy_swap._core.switcher import (
     ClaudeAccountSwitcher,
     _bar_row_widths,
     _usage_entry_lines,
 )
-from claude_swap.usage_bars import (
+from agy_swap._core.usage_bars import (
     BAR_FILLED,
     BAR_MAX,
     BAR_TICK,
     SEV_OK_LIGHT,
     Palette,
 )
-from claude_swap.usage_rows import UsageRow
-from claude_swap.usage_store import UsageEntry
+from agy_swap._core.usage_rows import UsageRow
+from agy_swap._core.usage_store import UsageEntry
 
 _ESC = re.compile(r"\x1b\[[0-9;]*m")
 DAY = 86400
@@ -340,8 +340,8 @@ class TestTerminal:
 
     def test_import_cost_stays_on_the_terminal_path(self):
         code = (
-            "import sys, claude_swap.switcher; r1 = 'rich' in sys.modules; "
-            "import claude_swap.list_view; "
+            "import sys, agy_swap._core.switcher; r1 = 'rich' in sys.modules; "
+            "import agy_swap._core.list_view; "
             "print(r1, 'textual' in sys.modules)"
         )
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
@@ -367,8 +367,8 @@ def _run_list(switcher: ClaudeAccountSwitcher) -> None:
     with (
         patch.object(switcher, "_read_credentials", return_value=active_creds),
         patch.object(switcher, "_read_account_credentials", return_value=backup_creds),
-        patch("claude_swap.oauth.urllib.request.urlopen", return_value=response),
-        patch("claude_swap.switcher.get_running_instances", return_value=([], [])),
+        patch("agy_swap._core.oauth.urllib.request.urlopen", return_value=response),
+        patch("agy_swap._core.switcher.get_running_instances", return_value=([], [])),
     ):
         switcher.list_accounts()
 
@@ -458,7 +458,7 @@ def _list_output(switcher, entries, monkeypatch, capsys, *, terminal: bool) -> s
     with patch.object(switcher, "_read_credentials", return_value=creds), \
          patch.object(switcher, "_read_account_credentials", return_value=creds), \
          patch.object(switcher, "_collect_usage_entries", return_value=entries), \
-         patch("claude_swap.switcher.get_running_instances", return_value=([], [])):
+         patch("agy_swap._core.switcher.get_running_instances", return_value=([], [])):
         switcher.list_accounts()
     return capsys.readouterr().out
 

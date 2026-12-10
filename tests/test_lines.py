@@ -6,8 +6,8 @@ import random
 
 import pytest
 
-from claude_swap import oauth
-from claude_swap.lines import (
+from agy_swap._core import oauth
+from agy_swap._core.lines import (
     BindingWindow,
     binding_window,
     line_headroom,
