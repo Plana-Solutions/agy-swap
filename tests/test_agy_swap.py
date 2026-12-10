@@ -557,6 +557,26 @@ def test_watch_and_list_share_quota_cache_and_manual_refresh(home, monkeypatch):
     assert len(runner.usage_calls) == 2
 
 
+def test_monitor_checks_each_unread_profile_once(home, monkeypatch):
+    from agy_swap.collection import AgySnapshotSource
+
+    profiles.create_profile("work")
+    profiles.create_profile("home")
+    runner = FakeAgy()
+    monkeypatch.setattr(profiles.subprocess, "run", runner)
+    assert collect(["work"])["work"].status == "ok"
+    source = AgySnapshotSource(AgySwitcher())
+    rows = {acc.org_uuid: acc.usage for acc in source.take(store_only=True).accounts}
+    assert rows["home"].last_good is None
+    assert len(runner.usage_calls) == 1
+    rows = {acc.org_uuid: acc.usage for acc in source.take().accounts}
+    assert rows["home"].last_good["scoped"][0]["pct"] == 48.0
+    assert len(runner.usage_calls) == 2
+    profiles.clear_usage("home")
+    source.take()
+    assert len(runner.usage_calls) == 2
+
+
 def test_relogin_invalidates_an_open_watch_snapshot(home, monkeypatch):
     from agy_swap._core.snapshot_source import SnapshotSource
 
@@ -592,7 +612,7 @@ def test_terminal_list_uses_cswap_bars(home, monkeypatch, capsys):
 
 
 @pytest.mark.asyncio
-async def test_watch_draws_cache_then_updates_active_account_while_another_waits(home, monkeypatch):
+async def test_watch_opens_on_saved_quota_and_checks_every_account(home, monkeypatch):
     from agy_swap.tui import AgySwapApp
 
     old = time.time() - profiles.USAGE_CACHE_SECONDS - 1
@@ -623,22 +643,15 @@ async def test_watch_draws_cache_then_updates_active_account_while_another_waits
     app = AgySwapApp(AgySwitcher(), start="watch")
     async with app.run_test(size=(110, 30)) as pilot:
         try:
-            await app.workers.wait_for_complete()
-            app.request_refresh()
-            await app.workers.wait_for_complete()
-            await pilot.pause()
-            assert values(app) == {"personal": 48.0, "work": 48.0}
-            assert not work_started.is_set()
-            assert not personal_started.is_set()
-            assert runner.calls == []
-            await pilot.press("f")
             assert await asyncio.to_thread(work_started.wait, 5)
-            await pilot.pause()
-            assert values(app) == {"personal": 48.0, "work": 48.0}
-            assert not personal_started.is_set()
-            release_work.set()
             assert await asyncio.to_thread(personal_started.wait, 5)
             await pilot.pause()
+            assert values(app) == {"personal": 48.0, "work": 48.0}
+            release_work.set()
+            for _ in range(50):
+                await pilot.pause(0.05)
+                if values(app)["work"] == 32.0:
+                    break
             assert values(app) == {"personal": 48.0, "work": 32.0}
             assert app._normal_refreshing
         finally:
@@ -647,6 +660,10 @@ async def test_watch_draws_cache_then_updates_active_account_while_another_waits
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert values(app) == {"personal": 32.0, "work": 32.0}
+        checks = len(runner.usage_calls)
+        app.request_refresh()
+        await app.workers.wait_for_complete()
+        assert len(runner.usage_calls) == checks
         assert sum(argv[1:] == ["--version"] for argv, _ in runner.calls) == 1
 
 
@@ -669,13 +686,13 @@ async def test_watch_uses_shared_cards_and_switches_in_place(home, monkeypatch):
         assert app.screen.active_bindings["f"].binding.show
         cards = list(app.screen.query(AccountCard))
         assert len(cards) == 2
-        assert "usage unavailable" in cards[0].render().plain
-        assert runner.calls == []
+        assert "48%" in cards[0].render().plain
+        assert len(runner.usage_calls) == 2
         runner.usage_stdout = SIGNED_IN_USAGE.replace("0.52", "0.68")
         await pilot.press("f")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        assert len(runner.usage_calls) == 2
+        assert len(runner.usage_calls) == 4
         assert "Gemini · 5-hour" in app.screen.query(AccountCard).first().render().plain
         assert "32%" in app.screen.query(AccountCard).first().render().plain
         await pilot.press("s", "down", "enter")

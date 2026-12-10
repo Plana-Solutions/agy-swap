@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import cache
 
 from agy_swap._core.models import AccountSnapshot, AccountsSnapshot
@@ -23,14 +25,42 @@ def collect(names: list[str], *, refresh: bool = False, store_only: bool = False
     ))
 
 
+# Each check spawns its own ``agy`` process in its own profile directory, so
+# they run side by side: a pass costs about one check instead of one per account.
+MAX_PARALLEL_CHECKS = 8
+
+
 def _iter_readings(names: list[str], *, refresh: bool = False, store_only: bool = False,
                    keep_last_good: bool = True) -> Iterator[tuple[str, UsageReading]]:
-    version_check = cache(profiles.agy_version)
-    for name in names:
-        reading = profiles.usage_for(name, refresh=refresh, store_only=store_only,
-                                     keep_last_good=keep_last_good, version_check=version_check)
-        if reading is not None:
-            yield name, reading
+    """Readings in the order they arrive."""
+    version_check = _shared_version_check()
+
+    def read(name: str) -> UsageReading | None:
+        return profiles.usage_for(name, refresh=refresh, store_only=store_only,
+                                  keep_last_good=keep_last_good, version_check=version_check)
+
+    if store_only or len(names) <= 1:
+        results = ((name, read(name)) for name in names)
+        yield from ((name, reading) for name, reading in results if reading is not None)
+        return
+    with ThreadPoolExecutor(max_workers=min(len(names), MAX_PARALLEL_CHECKS)) as pool:
+        futures = {pool.submit(read, name): name for name in names}
+        for future in as_completed(futures):
+            reading = future.result()
+            if reading is not None:
+                yield futures[future], reading
+
+
+def _shared_version_check() -> Callable:
+    """``agy --version`` run once per pass, even when the checks start together."""
+    lock = threading.Lock()
+    check = cache(profiles.agy_version)
+
+    def locked(agy, runner=None):
+        with lock:
+            return check(agy, runner)
+
+    return locked
 
 
 def usage_entry(reading: UsageReading | None, number: int, now: float) -> UsageEntry:
@@ -79,16 +109,21 @@ class AgySwitcher:
         state = profiles.load_state()
         roster = accounts.roster(state)
         names = [account.name for account in roster]
-        if fetch is not None or on_update is None:
-            readings = collect(names, refresh=refresh, store_only=fetch is not None)
-        else:
-            readings = collect(names, store_only=True)
+        if fetch is None and on_update is None:
+            return self._snapshot(state, roster, collect(names, refresh=refresh))
+        readings = collect(names, store_only=True)
+        # ``fetch`` names the profiles to check; ``None`` checks every one.
+        pending = names if fetch is None else [name for name in names if name in fetch]
+        if not pending:
+            return self._snapshot(state, roster, readings)
+        if on_update is not None:
             on_update(self._snapshot(state, roster, readings))
-            active = profiles.default_profile(state)
-            names.sort(key=lambda name: name != active)
-            for name, reading in _iter_readings(names, refresh=refresh):
-                if readings.get(name) != reading:
-                    readings[name] = reading
+        active = profiles.default_profile(state)
+        pending.sort(key=lambda name: name != active)
+        for name, reading in _iter_readings(pending, refresh=refresh):
+            if readings.get(name) != reading:
+                readings[name] = reading
+                if on_update is not None:
                     on_update(self._snapshot(state, roster, readings))
         return self._snapshot(state, roster, readings)
 
@@ -151,13 +186,42 @@ class AgySwitcher:
 
 
 class AgySnapshotSource(SnapshotSource):
-    """Read saved quota until the user explicitly requests a fresh check."""
+    """Check every account when a monitor opens, then on request.
+
+    The first pass shows saved readings and checks each account whose reading
+    is older than the quota cache window. After that, saved readings stand
+    until the user asks for a fresh check, except that an account with no
+    reading at all (a new sign-in) is checked once.
+    """
+
+    def __init__(self, switcher: AgySwitcher) -> None:
+        super().__init__(switcher)
+        self._opened = False
+        self._first_checks: set[str] = set()
 
     def _take_snapshot(
         self, *, full: bool, store_only: bool,
         on_update: Callable[[AccountsSnapshot], None] | None,
     ) -> AccountsSnapshot:
         refresh = full and not store_only
-        return self.switcher.accounts_snapshot(
-            fetch=None if refresh else set(), refresh=refresh, on_update=on_update,
-        )
+        if refresh:
+            fetch = None
+        elif store_only:
+            fetch = set()
+        elif not self._opened:
+            self._opened = True
+            self._first_checks |= set(profiles.list_profiles())
+            fetch = None
+        else:
+            fetch = self._unread_profiles()
+        return self.switcher.accounts_snapshot(fetch=fetch, refresh=refresh, on_update=on_update)
+
+    def _unread_profiles(self) -> set[str]:
+        state = profiles.load_state()
+        unread = {
+            account.name for account in accounts.roster(state)
+            if account.name not in self._first_checks
+            and profiles.cached_usage(account.name, state) is None
+        }
+        self._first_checks |= unread
+        return unread

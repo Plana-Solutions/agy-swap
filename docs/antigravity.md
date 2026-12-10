@@ -32,7 +32,7 @@ Run `agyswap` with no arguments to open the dashboard or `agyswap watch` to open
 
 `list` and `status` draw usage bars and reset times for each reported quota window. Count-based quotas show the remaining count. `usage ACCOUNT` prints the remaining quota for one account. `list --json`, `status --json`, and `usage --json` provide structured output. Use `list --no-usage` to print the roster alone.
 
-Quota requests use the official `agy usage --json` command. The dashboard, Watch, and menu bar open with saved readings and pick up cache updates from other commands. Press `f` in the dashboard or Watch to start a quota check, or run `agyswap usage ACCOUNT --refresh` for one account. The dashboard checks the active account first and updates each row as its response arrives. In-flight checks and retry delays still apply. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
+Quota requests use the official `agy usage --json` command. The dashboard, Watch, and menu bar open with saved readings, check every account whose reading is more than a minute old, and pick up cache updates from other commands. Press `f` in the dashboard or Watch to check again, or run `agyswap usage ACCOUNT --refresh` for one account. Accounts are checked side by side, and each row updates as its response arrives. In-flight checks and retry delays still apply. Google describes permitted use of the unmodified runtime in [section 6 of the Antigravity terms](https://antigravity.google/terms).
 
 On macOS, install the menu bar extra with a uv-managed Python, then run `agyswap menubar` to open the foreground monitor. From a checkout, use `uv tool install --managed-python '.[menubar]'`. To install from Git, use:
 
