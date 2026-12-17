@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.plana.t3-agy-autoswap</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>$HOME/.local/bin/t3-agy-autoswap</string>
+    <string>install-hooks</string>
+  </array>
+  <!-- Runs only when T3 adds or removes an Antigravity instance. No quota checks. -->
+  <key>WatchPaths</key>
+  <array><string>$HOME/.t3-cloud/userdata/providers/antigravity</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/t3-agy-autoswap.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/t3-agy-autoswap.log</string>
+</dict>
+</plist>

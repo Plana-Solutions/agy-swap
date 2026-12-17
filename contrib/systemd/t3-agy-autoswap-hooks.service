@@ -1,0 +1,6 @@
+[Unit]
+Description=Add the t3-agy-autoswap hooks to every T3 Antigravity instance
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/bin/t3-agy-autoswap install-hooks

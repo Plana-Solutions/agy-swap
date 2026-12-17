@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-run t3-agy-autoswap install-hooks when T3 adds an Antigravity instance
+
+[Path]
+PathChanged=%h/.t3/userdata/providers/antigravity
+Unit=t3-agy-autoswap-hooks.service
+
+[Install]
+WantedBy=default.target

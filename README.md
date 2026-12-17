@@ -27,7 +27,7 @@ agyswap watch
 
 Choose Google OAuth during each sign-in and quit `agy` when done. Run `agyswap` by itself for the keyboard-driven dashboard. Account selection is manual, and quota comes from the official `agy usage --json` command.
 
-See the [account guide](docs/antigravity.md) for directory mappings, numbered slots, sessions, and quota. For development, see [Contributing](CONTRIBUTING.md) and [Architecture](docs/architecture.md).
+See the [account guide](docs/antigravity.md) for directory mappings, numbered slots, sessions, and quota. To switch T3 Code's Antigravity account automatically, see [T3 auto-switch](docs/t3-autoswap.md). For development, see [Contributing](CONTRIBUTING.md) and [Architecture](docs/architecture.md).
 
 ## Credits
 
