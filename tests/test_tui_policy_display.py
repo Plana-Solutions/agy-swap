@@ -22,8 +22,8 @@ import json
 
 import pytest
 
-from claude_swap.models import AccountPolicy
-from claude_swap.tui.widgets import account_card_text, mini_account_text
+from agy_swap._core.models import AccountPolicy
+from agy_swap._core.tui.widgets import account_card_text, mini_account_text
 
 from tests.test_tui import (
     FakeSwitcher,

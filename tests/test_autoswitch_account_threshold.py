@@ -22,8 +22,8 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import oauth
-from claude_swap.autoswitch import (
+from agy_swap._core import oauth
+from agy_swap._core.autoswitch import (
     HORIZON_HEADROOM_RATIO,
     SPENT_HEADROOM_PCT,
     ErrorEvent,
@@ -37,7 +37,7 @@ from claude_swap.autoswitch import (
     _parse_reset_ts,
     pct_label,
 )
-from claude_swap.settings import AutoSwitchSettings
+from agy_swap._core.settings import AutoSwitchSettings
 
 from tests.test_autoswitch import (
     _R_LATEST,
@@ -843,7 +843,7 @@ class TestDefaultIdentity:
     """
 
     def test_no_policy_keys_exist_on_a_fresh_fleet(self, temp_home):
-        from claude_swap.models import AccountPolicy
+        from agy_swap._core.models import AccountPolicy
 
         h = _fleet(temp_home)
         policies = h.switcher.account_policies()
@@ -1310,7 +1310,7 @@ class TestADepartureOnTheAccountsOwnLineKeepsTheTargetLoopExits:
         h.switcher.set_account_threshold("1", 50.0)
         h.engine = h._make_engine()
         with patch(
-            "claude_swap.autoswitch.oauth.try_refresh_oauth_credentials",
+            "agy_swap._core.autoswitch.oauth.try_refresh_oauth_credentials",
             return_value=oauth.RefreshOutcome(None, "transient"),
         ):
             outcome, _ = _tick(h, [self._snapshot(active=60.0)])

@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+"""Move T3's Antigravity provider to another agyswap account when its quota runs out.
+
+T3 keeps each Antigravity instance's Google sign-in in one file:
+    <t3 userdata>/providers/antigravity/<instance>/antigravity-acp/antigravity-oauth-token
+agyswap keeps one file of the same format per account:
+    ~/.gemini/agy-swap/profiles/<account>/antigravity-oauth-token
+T3 reads that file only when AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 is set in the provider's
+environment (T3 settings); otherwise Antigravity signs in from the OS keyring.
+
+How a switch happens:
+- Antigravity runs this script's hooks. `PreInvocation` marks the process busy, `Stop` marks
+  it idle and starts `run` in the background. Nothing runs on a timer.
+- `run` checks the accounts T3 uses (less often while they have plenty left, see
+  CHECK_EVERY). When one is at or below the threshold, every account is checked and the one
+  with the most left is copied into T3's file (the old file is kept as `.before-autoswap`).
+- A quota error proves its account is empty even if the usage reading still shows quota
+  (the 5-hour limit can run out first), so that account counts as empty until the reset
+  time in the error.
+- A running `antigravity acp` process keeps the account it signed in with. After a quota
+  error the process whose turn failed is restarted and the thread's last message is sent
+  again with `t3 thread send` (at most once per thread every 15 minutes). Idle processes
+  still on an old account are restarted too. A process in the middle of a turn is never
+  stopped; T3 resumes each thread's session in a new process.
+
+Commands:
+  status            show each T3 instance, its account, and what `run` would do
+  run [--dry-run]   switch every instance that needs it
+  hook [EVENT]      Antigravity hook (PreInvocation or Stop); returns at once
+  install-hooks     add the hooks to every T3 Antigravity instance
+  use ACCOUNT       put a given agyswap account (slot, alias or email) into T3 now
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+TOKEN_NAME = "antigravity-oauth-token"
+BACKUP_SUFFIX = ".before-autoswap"
+DEFAULT_HOMES = ["~/.t3-cloud/userdata", "~/.t3/userdata"]
+FAMILIES = {"gemini": "gemini-", "3p": "3p-"}
+STATE_FILE = Path.home() / ".local/state/t3-agy-autoswap.json"
+LOCK_FILE = STATE_FILE.with_suffix(".lock")
+LOG_DIR = Path.home() / ("Library/Logs" if sys.platform == "darwin" else ".local/state/t3-agy-autoswap")
+LOG_FILE = LOG_DIR / "t3-agy-autoswap.log"
+# Every Stop payload with a non-empty `error`, kept to learn what a quota failure looks like.
+ERROR_LOG = LOG_DIR / "t3-agy-autoswap-errors.jsonl"
+HOOK_NAME = "t3-agy-autoswap"
+# One file per `antigravity acp` pid: the last hook event it fired. A process whose turn has
+# ended (last event Stop) can be restarted safely; one in a turn (PreInvocation) never is.
+TURNS_DIR = Path.home() / ".local/state/t3-agy-autoswap-turns"
+# (more than this % left, check at most this often in seconds). Below the last
+# step, the account is checked on every run (launchd runs it every 3 minutes).
+CHECK_EVERY = [(50.0, 30 * 60), (20.0, 10 * 60)]
+
+
+def log(message: str) -> None:
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}", flush=True)
+
+
+def agyswap_bin() -> str:
+    found = os.environ.get("AGYSWAP_BIN") or shutil.which("agyswap")
+    if found:
+        return found
+    fallback = Path.home() / ".local/bin/agyswap"
+    if fallback.exists():
+        return str(fallback)
+    sys.exit("t3-agy-autoswap: agyswap not found (set AGYSWAP_BIN)")
+
+
+def token_email(path: Path) -> str | None:
+    try:
+        return json.loads(path.read_text()).get("id_token_email")
+    except (OSError, ValueError):
+        return None
+
+
+@dataclass
+class Account:
+    number: int
+    name: str
+    alias: str | None
+    disabled: bool
+    token: Path
+    email: str | None
+    headroom: float | None  # min remaining % across the family's windows; None = unknown
+
+    @property
+    def label(self) -> str:
+        return f"#{self.number} {self.email or self.name}"
+
+
+def agyswap_json(*args: str) -> dict:
+    result = subprocess.run([agyswap_bin(), *args, "--json"], capture_output=True, text=True, timeout=600)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise RuntimeError(f"agyswap {' '.join(args)} failed: {result.stderr.strip()}") from None
+
+
+def family_headroom(usage: dict | None, family: str) -> float | None:
+    """Lowest % left across the family's windows; None when the reading failed."""
+    usage = usage or {}
+    if usage.get("status") != "ok":
+        return None
+    prefix = FAMILIES[family]
+    values = [w["remaining_percent"] for w in usage.get("windows", [])
+              if w.get("id", "").startswith(prefix) and w.get("remaining_percent") is not None]
+    # An account with no windows reported for the family has not used it yet.
+    return min(values) if values else 100.0
+
+
+def load_accounts(family: str, *, check: bool) -> list[Account]:
+    """Every agyswap account. With check=False no quota is fetched (headroom stays None)."""
+    rows = agyswap_json("list") if check else agyswap_json("list", "--no-usage")
+    accounts = []
+    for row in rows["profiles"]:
+        token = Path(row["path"]) / TOKEN_NAME
+        accounts.append(Account(row["number"], row["name"], row.get("alias"), row["disabled"],
+                                token, token_email(token),
+                                family_headroom(row.get("usage"), family) if check else None))
+    return accounts
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, indent=2, sort_keys=True))
+
+
+def check_due(saved: dict | None, now: float) -> bool:
+    if not saved or saved.get("headroom") is None:
+        return True
+    age = now - saved.get("checked_at", 0)
+    for above, every in CHECK_EVERY:
+        if saved["headroom"] > above:
+            return age >= every
+    return True
+
+
+def refresh_in_use(accounts: list[Account], emails: set[str], family: str, state: dict,
+                   *, force: bool = False) -> None:
+    """Fill headroom for the accounts T3 uses: fetched when due, else the last saved value."""
+    now = time.time()
+    for account in accounts:
+        if account.email not in emails:
+            continue
+        saved = state.get(account.email)
+        if force or check_due(saved, now):
+            account.headroom = family_headroom(agyswap_json("usage", str(account.number)).get("usage"), family)
+            state[account.email] = {"checked_at": now, "headroom": account.headroom}
+        else:
+            account.headroom = saved["headroom"]
+
+
+@dataclass
+class Instance:
+    profile: Path
+
+    @property
+    def token(self) -> Path:
+        return self.profile / "antigravity-acp" / TOKEN_NAME
+
+
+def find_instances(homes: list[str], *, signed_in: bool = True) -> list[Instance]:
+    """T3 Antigravity instances; with signed_in=False also those without a token file yet."""
+    found = []
+    for home in homes:
+        base = Path(home).expanduser() / "providers" / "antigravity"
+        if base.is_dir():
+            found += [Instance(p) for p in sorted(base.iterdir())
+                      if (p / "antigravity-acp" / TOKEN_NAME).is_file()
+                      or (not signed_in and (p / "antigravity-acp").is_dir())]
+    return found
+
+
+def install_token(instance: Instance, account: Account) -> None:
+    target = instance.token
+    if target.is_file():
+        backup = target.with_name(TOKEN_NAME + BACKUP_SUFFIX)
+        shutil.copy2(target, backup)
+        os.chmod(backup, 0o600)
+    fd, tmp = tempfile.mkstemp(prefix=".autoswap-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(account.token.read_bytes())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def acp_pids(instance: Instance) -> list[int]:
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    needle = f"--gemini-dir {instance.profile}"
+    pids = []
+    for line in out.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if " acp " in command and (command.endswith(needle) or f"{needle} " in command):
+            pids.append(int(pid))
+    return pids
+
+
+def hook_acp_pid() -> int | None:
+    """The `antigravity acp` process that ran this hook."""
+    pid = os.getppid()
+    for _ in range(6):
+        if pid <= 1:
+            return None
+        out = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)],
+                             capture_output=True, text=True).stdout.strip()
+        if not out:
+            return None
+        ppid, _, command = out.partition(" ")
+        if " acp " in f" {command} " and "--gemini-dir" in command:
+            return pid
+        pid = int(ppid)
+    return None
+
+
+def needs_switch(current: Account | None, threshold: float) -> bool:
+    return current is not None and current.headroom is not None and current.headroom <= threshold
+
+
+def plan(instance: Instance, accounts: list[Account], taken: set[str], threshold: float,
+         margin: float) -> tuple[Account | None, Account | None, str]:
+    """Return (current, target, reason). target is None when nothing should change."""
+    email = token_email(instance.token)
+    current = next((a for a in accounts if a.email and a.email == email), None)
+    if current is None:
+        return None, None, "signed in to an account agyswap does not know; leaving it alone"
+    if current.headroom is None:
+        return current, None, "quota unknown for the current account"
+    if current.headroom > threshold:
+        return current, None, f"{current.headroom:.1f}% left, above the {threshold:g}% threshold"
+    candidates = [a for a in accounts
+                  if a is not current and not a.disabled and a.email and a.token.is_file()
+                  and a.headroom is not None and a.headroom > max(threshold, current.headroom + margin)]
+    if not candidates:
+        return current, None, f"{current.headroom:.1f}% left, but no other account has more"
+    # Prefer an account no other T3 instance is using, then the most headroom.
+    best = max(candidates, key=lambda a: (a.email not in taken, a.headroom))
+    return current, best, f"{current.headroom:.1f}% left; {best.label} has {best.headroom:.1f}%"
+
+
+def record_quota_error(ns, instances: list[Instance], state: dict) -> None:
+    """A quota error proves the account that hit it is empty, whatever its usage reading
+    says (the 5-hour limit can run out while the reading still shows quota left). Mark it
+    empty until the reset time Google gave."""
+    restart, pid = getattr(ns, "restart", None), getattr(ns, "pid", None)
+    if not (restart and pid):
+        return
+    instance = next((i for i in instances if str(i.profile) == restart), None)
+    email = signed_in_email(instance, pid) if instance else None
+    if not email:
+        return
+    until = time.time() + (getattr(ns, "reset_seconds", None) or 3600)
+    exhausted = state.setdefault("_exhausted", {})
+    exhausted[email] = max(exhausted.get(email, 0), until)
+    log(f"{email}: quota error; treated as empty for {int((until - time.time()) / 60)} min")
+
+
+def apply_exhausted(accounts: list[Account], state: dict) -> None:
+    exhausted = state.get("_exhausted", {})
+    now = time.time()
+    for email in [e for e, until in exhausted.items() if until <= now]:
+        del exhausted[email]
+    for account in accounts:
+        if account.email in exhausted:
+            account.headroom = 0.0
+
+
+def cmd_status_or_run(ns, *, apply: bool) -> int:
+    instances = find_instances(ns.home)
+    if not instances:
+        log(f"no signed-in T3 Antigravity instances under {', '.join(ns.home)}")
+        return 0
+    lock = open(LOCK_FILE, "w") if LOCK_FILE.parent.is_dir() else None
+    if apply and lock is not None:
+        try:
+            if getattr(ns, "restart", None):
+                fcntl.flock(lock, fcntl.LOCK_EX)  # a quota error must be handled, so wait
+            else:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0  # another run (from a parallel Stop hook) is already on it
+    taken = {token_email(i.token) for i in instances}
+    state = load_state()
+    accounts = load_accounts(ns.family, check=False)
+    refresh_in_use(accounts, taken, ns.family, state, force=getattr(ns, "force_check", False))
+    record_quota_error(ns, instances, state)
+    apply_exhausted(accounts, state)
+    save_state(state)
+    by_email = {a.email: a for a in accounts}
+    if any(needs_switch(by_email.get(email), ns.threshold) for email in taken):
+        # Only now are the other accounts checked, to pick where to switch.
+        accounts = load_accounts(ns.family, check=True)
+        for account in accounts:
+            if account.email:
+                state[account.email] = {"checked_at": time.time(), "headroom": account.headroom}
+        apply_exhausted(accounts, state)
+        save_state(state)
+    for instance in instances:
+        current, target, reason = plan(instance, accounts, taken, ns.threshold, ns.margin)
+        name = f"{instance.profile.parents[3].name}/{instance.profile.name[:12]}"
+        where = current.label if current else "unknown account"
+        if target is None:
+            log(f"{name}: {where}: {reason}")
+            continue
+        if not apply:
+            log(f"{name}: {where}: would switch to {target.label} ({reason})")
+            continue
+        install_token(instance, target)
+        taken.discard(current.email)
+        taken.add(target.email)
+        # Running processes are left alone: stopping one mid-turn would cut that turn off.
+        # Each one is restarted by its own quota-error hook, after its turn has ended.
+        log(f"{name}: switched {where} -> {target.label} ({reason})")
+        notify(f"Antigravity switched to {target.label}", reason)
+    restart = getattr(ns, "restart", None)
+    if apply and restart:
+        instance = next((i for i in instances if str(i.profile) == restart), None)
+        if instance is not None:
+            current = next((a for a in accounts if a.email and a.email == token_email(instance.token)), None)
+            pid = getattr(ns, "pid", None)
+            if (pid and pid in acp_pids(instance) and current is not None
+                    and current.headroom is not None and current.headroom > ns.threshold):
+                old = signed_in_email(instance, pid)
+                # Only the process whose turn failed: its turn is over, and T3 resumes the
+                # thread's session in a new process on its next message.
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                log(f"{instance.profile.name[:12]}: quota error; restarted ACP process {pid} "
+                    f"on {current.label} ({current.headroom:.1f}% left)")
+                session = getattr(ns, "resend_session", None)
+                if session and old and old != current.email and resend(instance, session, state):
+                    notify(f"Antigravity now on {current.label}", "Your last message was sent again.")
+                else:
+                    notify(f"Antigravity now on {current.label}", "The previous account ran out; retry your message.")
+    if apply:
+        restart_idle_stale(instances)
+    return 0
+
+
+RESEND_NOTE = ("(Sent again automatically: the previous attempt stopped because the Antigravity "
+               "account ran out of quota, and T3 has switched to another account.)")
+
+
+def t3_cli(instance: Instance) -> tuple[list[str], dict]:
+    """The `t3` CLI of the server that owns this instance, and its environment."""
+    base = instance.profile.parents[2].parent  # <base>/userdata/providers/antigravity/<id>
+    env = dict(os.environ, T3CODE_HOME=str(base))
+    wrapper = base / "bin" / "t3"
+    if wrapper.is_file():
+        return [str(wrapper)], env
+    versions = sorted((base / "runtime" / "versions").glob("*/t3"), key=lambda p: p.stat().st_mtime)
+    return ([str(versions[-1])] if versions else []), env
+
+
+def resend(instance: Instance, session: str, state: dict) -> bool:
+    """Send the failed turn's message again in its T3 thread, at most once per thread every
+    15 minutes, so a run of failures can never loop."""
+    db_path = instance.profile.parents[2] / "statev2.sqlite"
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+        row = db.execute("select thread_id from orchestration_v2_projection_provider_turns "
+                         "where provider_turn_id like ? order by started_at desc limit 1",
+                         (f"%{session}%",)).fetchone()
+        if not row:
+            log(f"resend: no T3 thread found for session {session}")
+            return False
+        thread = row[0]
+        msg = db.execute("select payload_json from orchestration_v2_projection_messages "
+                         "where thread_id = ? and role = 'user' order by created_at desc limit 1",
+                         (thread,)).fetchone()
+        db.close()
+    except sqlite3.Error as error:
+        log(f"resend: could not read T3 state: {error}")
+        return False
+    text = (json.loads(msg[0]).get("text") or "").strip() if msg else ""
+    if not text:
+        text = "Continue with my last request."
+    sent = state.setdefault("_resent", {})
+    if time.time() - sent.get(thread, 0) < 900:
+        log(f"resend: {thread} was already resent in the last 15 minutes; not again")
+        return False
+    cli, env = t3_cli(instance)
+    if not cli:
+        log("resend: no t3 CLI found")
+        return False
+    time.sleep(3)  # let T3 see the stopped process and finish the failed run
+    done = subprocess.run([*cli, "thread", "send", thread, "-"], input=f"{RESEND_NOTE}\n\n{text}",
+                          capture_output=True, text=True, env=env, timeout=60)
+    if done.returncode != 0:
+        log(f"resend: t3 thread send failed: {(done.stderr or done.stdout).strip()[:300]}")
+        return False
+    sent[thread] = time.time()
+    save_state(state)
+    log(f"resend: sent the last message again in thread {thread}")
+    return True
+
+
+def acp_log_files(instance: Instance, pid: int) -> list[Path]:
+    """The process's own log. T3 now names it with `--log-file` (acp-server-t3-<uuid>.log);
+    without that flag Antigravity names it after the pid (acp-server-<time>-<pid>.log)."""
+    command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                             capture_output=True, text=True).stdout
+    flag = re.search(r"--log-file[= ](\S+)", command)
+    if flag:
+        return [Path(flag.group(1))]
+    return list((instance.profile / "antigravity-acp" / "log").glob(f"acp-server-*-{pid}.log"))
+
+
+def signed_in_email(instance: Instance, pid: int) -> str | None:
+    email = None
+    for log_path in acp_log_files(instance, pid):
+        try:
+            for line in log_path.read_text(errors="replace").splitlines():
+                if "authenticated successfully as " in line:
+                    email = line.rsplit("authenticated successfully as ", 1)[1].strip()
+        except OSError:
+            pass
+    return email
+
+
+def restart_idle_stale(instances: list[Instance]) -> None:
+    """Restart processes still signed in to an account T3 no longer uses, but only between
+    turns, so idle threads move to the new account before their next message fails.
+    T3 resumes the thread's session in a new process."""
+    live = set()
+    for instance in instances:
+        email = token_email(instance.token)
+        for pid in acp_pids(instance):
+            live.add(pid)
+            try:
+                turn = json.loads((TURNS_DIR / str(pid)).read_text())
+            except (OSError, ValueError):
+                continue  # no hooks seen from this process yet: never stop it
+            if not turn.get("seen_start") or turn.get("last") != "Stop":
+                continue
+            old = signed_in_email(instance, pid)
+            if old is None or old == email:
+                continue
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                continue
+            log(f"{instance.profile.name[:12]}: restarted idle ACP process {pid} ({old} -> {email})")
+    if TURNS_DIR.is_dir():
+        for path in TURNS_DIR.iterdir():
+            if path.name.isdigit() and int(path.name) not in live:
+                try:
+                    os.kill(int(path.name), 0)
+                except ProcessLookupError:
+                    path.unlink(missing_ok=True)
+                except PermissionError:
+                    pass
+
+
+def cmd_use(ns) -> int:
+    accounts = load_accounts(ns.family, check=False)
+    wanted = ns.account.lower()
+    target = next((a for a in accounts if wanted in (str(a.number), (a.alias or "").lower(),
+                                                     (a.email or "").lower(), a.name)), None)
+    if target is None or not target.token.is_file():
+        sys.exit(f"t3-agy-autoswap: no signed-in agyswap account {ns.account!r}")
+    for instance in find_instances(ns.home, signed_in=False):
+        install_token(instance, target)
+        log(f"{instance.profile.name[:12]}: now {target.label}; running processes keep their account "
+            "until they end")
+    return 0
+
+
+def record_turn(pid: int | None, event: str) -> None:
+    if not pid:
+        return
+    TURNS_DIR.mkdir(parents=True, exist_ok=True)
+    path = TURNS_DIR / str(pid)
+    try:
+        seen_start = json.loads(path.read_text()).get("seen_start", False)
+    except (OSError, ValueError):
+        seen_start = False
+    path.write_text(json.dumps({"last": event, "seen_start": seen_start or event == "PreInvocation",
+                                "at": time.time()}))
+
+
+def cmd_hook(ns) -> int:
+    """Antigravity hook. PreInvocation only marks the process busy; Stop marks it idle and
+    starts a background run. Both return at once so the turn is not delayed."""
+    print("{}", flush=True)
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        payload = {}
+    acp_pid = hook_acp_pid()
+    record_turn(acp_pid, ns.event)
+    if ns.event != "Stop":
+        return 0
+    error = payload.get("error") or ""
+    args = ["run"]
+    if error:
+        ERROR_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with ERROR_LOG.open("a") as out:
+            out.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                  **{k: payload.get(k) for k in ("error", "terminationReason",
+                                                                 "modelName", "cwd")}}) + "\n")
+        args.append("--force-check")
+        # The failing process keeps its account in memory, so a switched file alone does
+        # not help it. After a quota error its instance is restarted on the file's account.
+        if "RESOURCE_EXHAUSTED" in error or "quota reached" in error.lower():
+            instance = instance_from_path(payload.get("transcriptPath") or "")
+            pid = acp_pid
+            if instance and pid:
+                args += ["--restart", instance, "--pid", str(pid)]
+                reset = re.search(r"Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", error)
+                if reset and any(reset.groups()):
+                    h, m_, s_ = (int(x or 0) for x in reset.groups())
+                    args += ["--reset-seconds", str(h * 3600 + m_ * 60 + s_)]
+                session = native_session(payload.get("transcriptPath") or "")
+                if session:
+                    args += ["--resend-session", session]
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([str(Path.home() / ".local/bin"), "/opt/homebrew/bin",
+                                   "/usr/local/bin", env.get("PATH", "/usr/bin:/bin")])
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with LOG_FILE.open("a") as out:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *args],
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
+                         start_new_session=True)
+    return 0
+
+
+def native_session(path: str) -> str | None:
+    """The Antigravity conversation id: the folder after `brain` in the transcript path."""
+    parts = Path(path).parts
+    return parts[parts.index("brain") + 1] if "brain" in parts[:-1] else None
+
+
+def instance_from_path(path: str) -> str | None:
+    parts = Path(path).parts
+    for i in range(len(parts) - 2):
+        if parts[i] == "providers" and parts[i + 1] == "antigravity":
+            return str(Path(*parts[:i + 3]))
+    return None
+
+
+def cmd_install_hooks(ns) -> int:
+    command = f"{shutil.which('python3', path='/usr/bin:/bin') or 'python3'} {Path(__file__).resolve()} hook"
+    for home in ns.home:
+        base = Path(home).expanduser() / "providers" / "antigravity"
+        if not base.is_dir():
+            continue
+        for profile in sorted(p for p in base.iterdir() if p.is_dir()):
+            path = profile / "config" / "hooks.json"
+            try:
+                hooks = json.loads(path.read_text())
+            except (OSError, ValueError):
+                hooks = {}
+            wanted = {"enabled": True,
+                      "PreInvocation": [{"type": "command", "command": f"{command} PreInvocation",
+                                         "timeout": 10}],
+                      "Stop": [{"type": "command", "command": f"{command} Stop", "timeout": 10}]}
+            if hooks.get(HOOK_NAME) == wanted:
+                continue
+            hooks[HOOK_NAME] = wanted
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(hooks, indent=2) + "\n")
+            log(f"{profile.name[:12]}: hooks installed")
+    return 0
+
+
+def notify(title: str, body: str) -> None:
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        script = f"display notification {json.dumps(body)} with title {json.dumps(title)}"
+        subprocess.run(["osascript", "-e", script], capture_output=True)
+    elif shutil.which("notify-send"):
+        subprocess.run(["notify-send", title, body], capture_output=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="t3-agy-autoswap", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--home", action="append",
+                        help="T3 userdata dir (repeatable; default ~/.t3-cloud/userdata and ~/.t3/userdata, "
+                             "or $T3_AGY_AUTOSWAP_HOMES, colon-separated)")
+    parser.add_argument("--family", choices=FAMILIES, default="gemini",
+                        help="quota family to watch (default gemini)")
+    parser.add_argument("--threshold", type=float, default=3.0,
+                        help="switch at or below this %% left (default 3)")
+    # A switch only happens once the current account is at the threshold, so any account
+    # with more left is better; a margin would leave T3 stuck on an empty account.
+    parser.add_argument("--margin", type=float, default=0.0,
+                        help="the new account must have this many points more (default 0)")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("status")
+    run = sub.add_parser("run")
+    run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--force-check", action="store_true",
+                     help="check the accounts T3 uses even if they were checked recently")
+    run.add_argument("--restart", metavar="INSTANCE",
+                     help="after the check, restart the failed ACP process (--pid) if the account has quota")
+    run.add_argument("--pid", type=int, help="the ACP process whose turn hit the quota")
+    run.add_argument("--reset-seconds", type=int,
+                     help="seconds until the account that hit --pid's quota error resets")
+    run.add_argument("--resend-session", metavar="ID",
+                     help="after restarting --pid on a new account, resend this session's last message")
+    hook = sub.add_parser("hook")
+    hook.add_argument("event", nargs="?", default="Stop", choices=["Stop", "PreInvocation"])
+    sub.add_parser("install-hooks")
+    use = sub.add_parser("use")
+    use.add_argument("account")
+    ns = parser.parse_args()
+    if not ns.home:
+        env = os.environ.get("T3_AGY_AUTOSWAP_HOMES")
+        ns.home = env.split(":") if env else DEFAULT_HOMES
+    try:
+        if ns.command == "use":
+            return cmd_use(ns)
+        if ns.command == "hook":
+            return cmd_hook(ns)
+        if ns.command == "install-hooks":
+            return cmd_install_hooks(ns)
+        return cmd_status_or_run(ns, apply=ns.command == "run" and not ns.dry_run)
+    except (RuntimeError, subprocess.TimeoutExpired) as exc:
+        log(f"error: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

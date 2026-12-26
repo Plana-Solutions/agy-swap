@@ -15,15 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from claude_swap.models import (
+from agy_swap._core.models import (
     ACCOUNT_THRESHOLD_MAX,
     ACCOUNT_THRESHOLD_MIN,
     AccountPolicy,
     AccountSnapshot,
     normalize_account_threshold,
 )
-from claude_swap.settings import SETTING_SPECS
-from claude_swap.usage_store import UsageEntry
+from agy_swap._core.settings import SETTING_SPECS
+from agy_swap._core.usage_store import UsageEntry
 
 
 def _snapshot(**overrides) -> AccountSnapshot:
@@ -238,7 +238,7 @@ class TestModelsRemainsALeaf:
     """
 
     def test_no_settings_import_in_source(self):
-        source = Path("src/claude_swap/models.py").read_text(encoding="utf-8")
+        source = Path("src/agy_swap/_core/models.py").read_text(encoding="utf-8")
         offenders = [
             line.strip()
             for line in source.splitlines()
@@ -251,7 +251,7 @@ class TestModelsRemainsALeaf:
 
     def test_models_module_has_no_settings_attribute(self):
         """The source scan above misses `importlib`-style indirection."""
-        import claude_swap.models as models_module
+        import agy_swap._core.models as models_module
 
         assert not hasattr(models_module, "settings")
         assert not hasattr(models_module, "SETTING_SPECS")

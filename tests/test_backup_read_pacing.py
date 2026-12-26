@@ -25,16 +25,16 @@ from pathlib import Path
 
 import pytest
 
-from claude_swap import macos_keychain, oauth
-from claude_swap.credentials import CLAUDE_CODE_KEYCHAIN_SERVICE, SECURITY_SERVICE
-from claude_swap.json_output import (
+from agy_swap._core import macos_keychain, oauth
+from agy_swap._core.credentials import CLAUDE_CODE_KEYCHAIN_SERVICE, SECURITY_SERVICE
+from agy_swap._core.json_output import (
     USAGE_KEYCHAIN_UNAVAILABLE,
     USAGE_RELOGIN_REQUIRED,
 )
-from claude_swap.macos_keychain import KeychainError
-from claude_swap.models import Platform
-from claude_swap.switcher import ClaudeAccountSwitcher
-from claude_swap.usage_store import FetchRecord
+from agy_swap._core.macos_keychain import KeychainError
+from agy_swap._core.models import Platform
+from agy_swap._core.switcher import ClaudeAccountSwitcher
+from agy_swap._core.usage_store import FetchRecord
 
 
 def _cred(tag: str) -> str:
@@ -215,7 +215,7 @@ class TestBackupReadCache:
             ) == _cred("backup2")
         assert keychain.backup_calls(2) == 1
 
-        monkeypatch.setattr("claude_swap.credentials.BACKUP_READ_CACHE_TTL_S", 0.0)
+        monkeypatch.setattr("agy_swap._core.credentials.BACKUP_READ_CACHE_TTL_S", 0.0)
         assert store._read_account_credentials("2", _email(2), cached=True) == (
             _cred("backup2")
         )

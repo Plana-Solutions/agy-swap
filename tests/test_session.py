@@ -1,4 +1,4 @@
-"""Tests for session mode (claude_swap.session + the switcher guards)."""
+"""Tests for session mode (agy_swap._core.session + the switcher guards)."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from claude_swap import fsutil
-from claude_swap import macos_keychain
-from claude_swap import oauth
-from claude_swap import session as session_mod
-from claude_swap.credentials import CLAUDE_CODE_MANAGED_KEYCHAIN_SERVICE
-from claude_swap.exceptions import (
+from agy_swap._core import fsutil
+from agy_swap._core import macos_keychain
+from agy_swap._core import oauth
+from agy_swap._core import session as session_mod
+from agy_swap._core.credentials import CLAUDE_CODE_MANAGED_KEYCHAIN_SERVICE
+from agy_swap._core.exceptions import (
     AccountNotFoundError,
     CredentialReadError,
     LockError,
@@ -29,17 +29,17 @@ from claude_swap.exceptions import (
     SwitchError,
     ValidationError,
 )
-from claude_swap.fsutil import (
+from agy_swap._core.fsutil import (
     is_link,
     link_points_at,
     make_dir_link,
     replace_with_retry,
 )
-from claude_swap.locking import FileLock
-from claude_swap.models import Platform
-from claude_swap.paths import get_backup_root, get_global_config_path
-from claude_swap.process_detection import ClaudeSession
-from claude_swap.session import (
+from agy_swap._core.locking import FileLock
+from agy_swap._core.models import Platform
+from agy_swap._core.paths import get_backup_root, get_global_config_path
+from agy_swap._core.process_detection import ClaudeSession
+from agy_swap._core.session import (
     MCP_DISPLACED_STASH,
     MCP_MIRROR_MARKER,
     SHARE_MANIFEST,
@@ -54,8 +54,8 @@ from claude_swap.session import (
     slugify_email,
     stale_marker_for,
 )
-from claude_swap.settings import set_setting
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core.settings import set_setting
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 ACCOUNT_EMAIL = "account2@example.com"
 ACCOUNT_NUM = "2"
@@ -229,12 +229,12 @@ def refresh_rotates(monkeypatch):
     calls: list[str] = []
 
     def fake_gate(self, account_num: str, email: str, snapshot: str):
-        from claude_swap import oauth as oauth_mod
+        from agy_swap._core import oauth as oauth_mod
         calls.append(snapshot)
         self._write_account_credentials(account_num, email, ROTATED_CREDS)
         return oauth_mod.RefreshOutcome(ROTATED_CREDS, None)
 
-    from claude_swap.switcher import ClaudeAccountSwitcher
+    from agy_swap._core.switcher import ClaudeAccountSwitcher
     monkeypatch.setattr(
         ClaudeAccountSwitcher, "consume_backup_grant", fake_gate
     )
@@ -251,7 +251,7 @@ class _TokenEndpoint:
         self._issued = 0
 
     def refresh(self, credentials: str, timeout_s: float = 10.0):
-        from claude_swap import oauth as oauth_mod
+        from agy_swap._core import oauth as oauth_mod
 
         data = json.loads(credentials)
         login = data["claudeAiOauth"]
@@ -281,7 +281,7 @@ class _TokenEndpoint:
 def token_endpoint(monkeypatch):
     """Route the consume gate's refresh to a :class:`_TokenEndpoint` that
     knows the seeded account's stored login."""
-    from claude_swap import oauth as oauth_mod
+    from agy_swap._core import oauth as oauth_mod
 
     endpoint = _TokenEndpoint("stored-refresh")
     monkeypatch.setattr(oauth_mod, "try_refresh_oauth_credentials", endpoint.refresh)
@@ -1667,7 +1667,7 @@ class TestMcpMirror:
         assert elsewhere.read_bytes() == before
 
     def test_held_lock_fails_open(self, mcp_setup, monkeypatch):
-        from claude_swap import claude_locks
+        from agy_swap._core import claude_locks
 
         monkeypatch.setattr(claude_locks, "DEFAULT_TIMEOUT_S", 0.3)
         default_config, session_dir, mgr = mcp_setup
@@ -2439,8 +2439,8 @@ class TestRunLaunchesTheAccountItResolved:
         and the renumbering lands after the mapping gave its slot number."""
         import argparse
 
-        from claude_swap import cli
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core import cli
+        from agy_swap._core.mappings import MappingStore
 
         repo = temp_home / "work"
         repo.mkdir()
@@ -2990,7 +2990,7 @@ class TestGuards:
             return oauth.UsageOutcome(None)
 
         monkeypatch.setattr(
-            "claude_swap.oauth.try_fetch_usage_for_account", fake_fetch
+            "agy_swap._core.oauth.try_fetch_usage_for_account", fake_fetch
         )
         seeded_switcher.list_accounts()
 
@@ -5856,8 +5856,8 @@ class TestBootstrapRefreshRoutesThroughGate:
     the switcher's consume gate, not a direct POST of its own read."""
 
     def test_bootstrap_uses_gate(self, temp_home, monkeypatch):
-        from claude_swap import oauth as oauth_mod
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core import oauth as oauth_mod
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         s = ClaudeAccountSwitcher()
         s._setup_directories()
         s._init_sequence_file()
@@ -5898,12 +5898,12 @@ class TestBootstrapRefreshRoutesThroughGate:
         # The bypass seam: session.py no longer imports any direct refresh
         # helper, so a regression would have to call oauth's POST directly.
         monkeypatch.setattr(
-            "claude_swap.oauth.try_refresh_oauth_credentials", direct_post
+            "agy_swap._core.oauth.try_refresh_oauth_credentials", direct_post
         )
         monkeypatch.setattr(
-            "claude_swap.oauth.refresh_oauth_credentials", direct_post
+            "agy_swap._core.oauth.refresh_oauth_credentials", direct_post
         )
-        from claude_swap.session import SessionManager
+        from agy_swap._core.session import SessionManager
         mgr = SessionManager(s)
         # setup_session is the seam: it must call the gate BEFORE the
         # bootstrap lock (the gate takes the same non-reentrant FileLock).
@@ -6174,7 +6174,7 @@ def test_manifest_interrupted_mid_write_leaves_no_temp(tmp_path: Path, monkeypat
     Ctrl-C must still propagate and must not strand the temp."""
     from types import SimpleNamespace
 
-    from claude_swap.session import SessionManager
+    from agy_swap._core.session import SessionManager
 
     mgr = SessionManager.__new__(SessionManager)
     mgr.switcher = SimpleNamespace(platform=object())  # anything but WINDOWS
@@ -6182,7 +6182,7 @@ def test_manifest_interrupted_mid_write_leaves_no_temp(tmp_path: Path, monkeypat
     def interrupt(fd):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("claude_swap.fsutil.os.fsync", interrupt)
+    monkeypatch.setattr("agy_swap._core.fsutil.os.fsync", interrupt)
     with pytest.raises(KeyboardInterrupt):
         mgr._write_manifest(tmp_path / ".cswap-shared.json", ["a"])
     assert not list(tmp_path.glob("*.tmp"))
@@ -6291,7 +6291,7 @@ class TestDefaultLoginSignedOut:
     def test_an_unreadable_keychain_keeps_the_fast_path(
         self, manager, monkeypatch, real_default_login_check
     ):
-        from claude_swap.credentials import ActiveCredentials
+        from agy_swap._core.credentials import ActiveCredentials
 
         monkeypatch.setattr(
             manager.switcher,

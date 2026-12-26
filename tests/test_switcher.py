@@ -14,10 +14,10 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from claude_swap import macos_keychain
-from claude_swap import oauth
-from claude_swap.json_output import USAGE_FOREIGN_CREDENTIAL, USAGE_TOKEN_EXPIRED
-from claude_swap.exceptions import (
+from agy_swap._core import macos_keychain
+from agy_swap._core import oauth
+from agy_swap._core.json_output import USAGE_FOREIGN_CREDENTIAL, USAGE_TOKEN_EXPIRED
+from agy_swap._core.exceptions import (
     AccountNotFoundError,
     ConfigError,
     CredentialReadError,
@@ -26,14 +26,14 @@ from claude_swap.exceptions import (
     SwitchError,
     ValidationError,
 )
-from claude_swap.usage_store import FetchRecord, UsageEntry, UsageStore
-from claude_swap.macos_keychain import KeychainError
-from claude_swap.models import Platform, normalize_alias
-from claude_swap.paths import get_backup_root, get_credentials_path
-from claude_swap.session import mark_session_stale
-from claude_swap.settings import set_setting, settings_path
-from claude_swap.credentials import ActiveCredentials
-from claude_swap.switcher import (
+from agy_swap._core.usage_store import FetchRecord, UsageEntry, UsageStore
+from agy_swap._core.macos_keychain import KeychainError
+from agy_swap._core.models import Platform, normalize_alias
+from agy_swap._core.paths import get_backup_root, get_credentials_path
+from agy_swap._core.session import mark_session_stale
+from agy_swap._core.settings import set_setting, settings_path
+from agy_swap._core.credentials import ActiveCredentials
+from agy_swap._core.switcher import (
     CLAUDE_CODE_KEYCHAIN_SERVICE,
     ClaudeAccountSwitcher,
     SECURITY_SERVICE,
@@ -433,7 +433,7 @@ class TestActiveSlotFromLogin:
         live = self._login("rt-renewed", "uuid-2")
         s = self._switcher(sample_sequence_data, live)
         with patch(
-            "claude_swap.oauth.try_fetch_usage_for_account",
+            "agy_swap._core.oauth.try_fetch_usage_for_account",
             return_value=oauth.UsageOutcome(None),
         ) as fetch:
             payload = s.status(json_output=True)
@@ -479,9 +479,9 @@ class TestActiveSlotFromLogin:
             )
 
         with patch(
-            "claude_swap.oauth.try_fetch_usage_for_account", side_effect=fetch
+            "agy_swap._core.oauth.try_fetch_usage_for_account", side_effect=fetch
         ), patch(
-            "claude_swap.oauth.fetch_oauth_profile",
+            "agy_swap._core.oauth.fetch_oauth_profile",
             return_value={
                 "uuid": "uuid-2", "email": self._EMAILS["2"],
                 "organizationUuid": "",
@@ -1167,7 +1167,7 @@ class TestStatus:
 
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(creds, False)), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None)):
             switcher.status()
 
@@ -1200,7 +1200,7 @@ class TestStatusCache:
 
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             switcher.status()
 
         mock_fetch.assert_not_called()
@@ -1226,7 +1226,7 @@ class TestStatusCache:
 
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)) as mock_fetch:
             switcher.status()
 
@@ -1263,7 +1263,7 @@ class TestStatusCache:
 
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)):
             switcher.status()
 
@@ -1302,9 +1302,9 @@ class TestFetchAccountUsageSessionProfile:
         session = _oauth_creds("sk-session", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1324,9 +1324,9 @@ class TestFetchAccountUsageSessionProfile:
         session = _oauth_creds("sk-session", -60)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
         assert record.sentinel == USAGE_TOKEN_EXPIRED
@@ -1345,9 +1345,9 @@ class TestFetchAccountUsageSessionProfile:
         switcher._write_account_credentials("2", "test@example.com", backup)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-401")):
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1365,9 +1365,9 @@ class TestFetchAccountUsageSessionProfile:
         stamp = oauth.access_token_fingerprint(session)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup), stamp)
 
         assert record.sentinel == USAGE_TOKEN_EXPIRED
@@ -1380,9 +1380,9 @@ class TestFetchAccountUsageSessionProfile:
         stamp = oauth.access_token_fingerprint(_oauth_creds("sk-session", 7200))
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 3}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup), stamp)
 
@@ -1398,9 +1398,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 7}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1418,9 +1418,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", -60)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
         assert record.sentinel == USAGE_TOKEN_EXPIRED
@@ -1431,9 +1431,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-401")):
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1448,9 +1448,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             record = switcher._fetch_account_usage(
                 self._info(backup), oauth.access_token_fingerprint(backup)
             )
@@ -1468,9 +1468,9 @@ class TestFetchAccountUsageSessionProfile:
         info = self._info(backup)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-401")) as mock_fetch:
             first = switcher._collect_usage_entries([info])["2"]
             second = switcher._collect_usage_entries([info])["2"]
@@ -1486,9 +1486,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(
                        None, error="http-429", retry_after_s=3600.0
                    )):
@@ -1511,9 +1511,9 @@ class TestFetchAccountUsageSessionProfile:
         switcher._write_account_credentials("2", "test@example.com", backup)
 
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 9}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1537,9 +1537,9 @@ class TestFetchAccountUsageSessionProfile:
         self._write_profile_identity(switcher, "test@example.com", "org-uuid")
 
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 9}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1559,9 +1559,9 @@ class TestFetchAccountUsageSessionProfile:
         switcher._write_account_credentials("2", "test@example.com", backup)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             switcher._fetch_account_usage(self._info(backup))
 
@@ -1596,7 +1596,7 @@ class TestFetchAccountUsageSessionProfile:
         (session_dir / "sessions").mkdir()
         (session_dir / "sessions" / "9999.json").write_text("not json{{{")
 
-        with patch("claude_swap.oauth.try_fetch_usage_for_account",
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1618,8 +1618,8 @@ class TestFetchAccountUsageSessionProfile:
         switcher._write_account_credentials("2", "test@example.com", backup)
         self._seed_exited_profile(switcher, session)
 
-        with patch("claude_swap.switcher.FileLock", side_effect=LockError("busy")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+        with patch("agy_swap._core.switcher.FileLock", side_effect=LockError("busy")), \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1644,7 +1644,7 @@ class TestFetchAccountUsageSessionProfile:
 
         with patch.object(switcher._store, "_write_account_credentials",
                           side_effect=OSError("disk full")) as mock_write, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1661,9 +1661,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 9}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1680,9 +1680,9 @@ class TestFetchAccountUsageSessionProfile:
         backup = _oauth_creds("sk-backup", 7200)
 
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=None), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-401")) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1710,9 +1710,9 @@ class TestFetchAccountUsageSessionProfile:
         self._write_profile_identity(switcher, "other@example.com", "org-other")
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 9}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1731,9 +1731,9 @@ class TestFetchAccountUsageSessionProfile:
         self._write_profile_identity(switcher, "test@example.com", "org-uuid-other")
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 9}})) as mock_fetch:
             switcher._fetch_account_usage(self._info(backup))
 
@@ -1749,9 +1749,9 @@ class TestFetchAccountUsageSessionProfile:
         self._write_profile_identity(switcher, "test@example.com", "org-uuid")
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1771,9 +1771,9 @@ class TestFetchAccountUsageSessionProfile:
         switcher._session_dir("2", "test@example.com").mkdir(parents=True)
 
         with patch.object(switcher, "_live_session_pids", return_value=[123]), \
-             patch("claude_swap.session.read_session_credentials",
+             patch("agy_swap._core.session.read_session_credentials",
                    return_value=session), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(self._info(backup))
 
@@ -1798,7 +1798,7 @@ class TestSetupTokenHeaderProbeWiring:
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-429")) as mock_fetch:
             switcher._fetch_account_usage(self._info())
             # Opt-in: each probe is a real request on the subscription.
@@ -1851,7 +1851,7 @@ class TestSetupTokenHeaderProbeWiring:
             raise endpoint
 
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.urllib.request.urlopen", side_effect=fake_urlopen):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", side_effect=fake_urlopen):
             first = switcher._collect_usage_entries([self._info()])["3"]
             second = switcher._collect_usage_entries([self._info()])["3"]
 
@@ -1906,7 +1906,7 @@ class TestSetupTokenHeaderProbeWiring:
 
         info = (3, "setup-token-3@token.local", "", "", active, self.CREDS, "")
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.urllib.request.urlopen", side_effect=fake_urlopen):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", side_effect=fake_urlopen):
             first = switcher._collect_usage_entries([info])["3"]
             assert asked == [oauth.USAGE_PROBE_MODEL, "claude-fable-5-1"]
             [row] = first.last_good["scoped"]
@@ -1957,7 +1957,7 @@ class TestSetupTokenHeaderProbeWiring:
             self._probe_429({"Retry-After": "30"})
         )
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.urllib.request.urlopen", side_effect=fake):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", side_effect=fake):
             entry = switcher._collect_usage_entries([self._info()])["3"]
         assert urls == [oauth.USAGE_PROBE_URL]
         assert entry.last_good is None
@@ -1984,7 +1984,7 @@ class TestSetupTokenHeaderProbeWiring:
         switcher, clock, urls, fake = self._probe_switcher(rejected)
         start = clock["now"]
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.urllib.request.urlopen", side_effect=fake):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", side_effect=fake):
             first = switcher._collect_usage_entries([self._info()], fetch)["3"]
             assert urls == [oauth.USAGE_PROBE_URL]
             assert first.last_good["rejected"]["retry_after_s"] == 3600.0
@@ -2001,7 +2001,7 @@ class TestSetupTokenHeaderProbeWiring:
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
         with patch.object(switcher, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.urllib.request.urlopen") as urlopen:
+             patch("agy_swap._core.oauth.urllib.request.urlopen") as urlopen:
             entry = switcher._collect_usage_entries([self._info()])["3"]
         urlopen.assert_not_called()
         assert entry.last_good is None
@@ -2045,8 +2045,8 @@ class TestFetchAccountUsageFromAnotherProfile:
         switcher = self._switcher_in_session_shell(monkeypatch)
         expired = _oauth_creds("sk-default", -3600)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             record = switcher._fetch_account_usage(
                 (1, "test@example.com", "", "", False, expired, "")
             )
@@ -2061,7 +2061,7 @@ class TestFetchAccountUsageFromAnotherProfile:
         switcher = self._switcher_in_session_shell(monkeypatch)
         expired = _oauth_creds("sk-idle", -3600)
 
-        with patch("claude_swap.oauth.try_fetch_usage_for_account",
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             record = switcher._fetch_account_usage(
                 (3, "idle@example.com", "", "", False, expired, "")
@@ -2259,7 +2259,7 @@ class TestOrgTagShown:
         ],
     )
     def test_modes(self, mode, email, shown):
-        from claude_swap.models import org_tag_shown
+        from agy_swap._core.models import org_tag_shown
 
         emails = ["dup@x.com", "dup@x.com", "solo@x.com"]
         assert org_tag_shown(mode, email, emails) is shown
@@ -2296,7 +2296,7 @@ class TestListAccountsUsage:
 
         with patch.object(switcher, "_read_credentials", return_value=active_creds), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.urllib.request.urlopen", return_value=mock_response):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", return_value=mock_response):
             switcher.list_accounts()
 
         output = capsys.readouterr().out
@@ -2339,7 +2339,7 @@ class TestListAccountsUsage:
 
         with patch.object(switcher, "_read_credentials", return_value=creds), \
              patch.object(switcher, "_read_account_credentials", return_value=creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         output = capsys.readouterr().out
@@ -2364,7 +2364,7 @@ class TestListAccountsUsage:
 
         with patch.object(switcher, "_read_credentials", return_value=active_creds), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         output = capsys.readouterr().out
@@ -2396,7 +2396,7 @@ class TestListAccountsUsage:
 
         with patch.object(switcher, "_read_credentials", return_value=active_creds), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.urllib.request.urlopen", return_value=mock_response):
+             patch("agy_swap._core.oauth.urllib.request.urlopen", return_value=mock_response):
             switcher.list_accounts()
 
         output = capsys.readouterr().out
@@ -2462,7 +2462,7 @@ class TestListAccountsUsage:
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
              patch.object(switcher, "consume_backup_grant", side_effect=mock_gate), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account", side_effect=mock_fetch):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account", side_effect=mock_fetch):
             switcher.list_accounts()
 
         # Live creds must never be written while Claude Code is running.
@@ -2483,9 +2483,9 @@ class TestListAccountsUsage:
 
         with patch.object(switcher, "_read_credentials", return_value=active_creds), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)), \
-             patch("claude_swap.session.read_session_credentials", return_value=None), \
-             patch("claude_swap.oauth.build_token_status", return_value="oauth: fresh, refresh token yes"):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)), \
+             patch("agy_swap._core.session.read_session_credentials", return_value=None), \
+             patch("agy_swap._core.oauth.build_token_status", return_value="oauth: fresh, refresh token yes"):
             switcher.list_accounts(show_token_status=True)
 
         output = capsys.readouterr().out
@@ -2495,7 +2495,7 @@ class TestListAccountsUsage:
     def test_token_status_lines_for_active_account_use_active_profile(self, temp_home: Path):
         switcher = ClaudeAccountSwitcher()
 
-        with patch("claude_swap.oauth.build_token_status", return_value="oauth: fresh, refresh token yes") as build:
+        with patch("agy_swap._core.oauth.build_token_status", return_value="oauth: fresh, refresh token yes") as build:
             lines = switcher._token_status_lines(
                 (1, "active@example.com", "", "", True, "active-creds", "")
             )
@@ -2506,8 +2506,8 @@ class TestListAccountsUsage:
     def test_token_status_lines_preserve_api_key_silence(self, temp_home: Path):
         switcher = ClaudeAccountSwitcher()
 
-        with patch("claude_swap.session.read_session_credentials") as read_session, \
-             patch("claude_swap.oauth.build_token_status") as build:
+        with patch("agy_swap._core.session.read_session_credentials") as read_session, \
+             patch("agy_swap._core.oauth.build_token_status") as build:
             lines = switcher._token_status_lines(
                 (2, "key@example.com", "", "", False, "sk-ant-api03-test", "")
             )
@@ -2525,9 +2525,9 @@ class TestListAccountsUsage:
                 "backup-creds": "oauth: expired, refresh token yes",
             }.get(credentials)
 
-        with patch("claude_swap.session.read_session_credentials", return_value="session-creds") as read_session, \
-             patch("claude_swap.session.session_identity_drifted", return_value=False) as drifted, \
-             patch("claude_swap.oauth.build_token_status", side_effect=build_status) as build:
+        with patch("agy_swap._core.session.read_session_credentials", return_value="session-creds") as read_session, \
+             patch("agy_swap._core.session.session_identity_drifted", return_value=False) as drifted, \
+             patch("agy_swap._core.oauth.build_token_status", side_effect=build_status) as build:
             lines = switcher._token_status_lines(
                 (2, "inactive@example.com", "", "org-2", False, "backup-creds", "")
             )
@@ -2543,10 +2543,10 @@ class TestListAccountsUsage:
     def test_token_status_lines_ignore_drifted_session_profile(self, temp_home: Path):
         switcher = ClaudeAccountSwitcher()
 
-        with patch("claude_swap.session.read_session_credentials", return_value="session-creds") as read_session, \
-             patch("claude_swap.session.session_identity_drifted", return_value=True) as drifted, \
+        with patch("agy_swap._core.session.read_session_credentials", return_value="session-creds") as read_session, \
+             patch("agy_swap._core.session.session_identity_drifted", return_value=True) as drifted, \
              patch(
-                 "claude_swap.oauth.build_token_status",
+                 "agy_swap._core.oauth.build_token_status",
                  return_value="oauth: expired, refresh token yes",
              ) as build:
             lines = switcher._token_status_lines(
@@ -2564,10 +2564,10 @@ class TestListAccountsUsage:
     def test_token_status_lines_without_session_show_only_backup(self, temp_home: Path):
         switcher = ClaudeAccountSwitcher()
 
-        with patch("claude_swap.session.read_session_credentials", return_value=None) as read_session, \
-             patch("claude_swap.session.session_identity_drifted") as drifted, \
+        with patch("agy_swap._core.session.read_session_credentials", return_value=None) as read_session, \
+             patch("agy_swap._core.session.session_identity_drifted") as drifted, \
              patch(
-                 "claude_swap.oauth.build_token_status",
+                 "agy_swap._core.oauth.build_token_status",
                  return_value="oauth: fresh, refresh token yes",
              ) as build:
             lines = switcher._token_status_lines(
@@ -2582,14 +2582,14 @@ class TestListAccountsUsage:
     def test_token_status_lines_are_read_only(self, temp_home: Path):
         switcher = ClaudeAccountSwitcher()
 
-        with patch("claude_swap.session.read_session_credentials", return_value="session-creds"), \
-             patch("claude_swap.session.session_identity_drifted", return_value=False), \
+        with patch("agy_swap._core.session.read_session_credentials", return_value="session-creds"), \
+             patch("agy_swap._core.session.session_identity_drifted", return_value=False), \
              patch(
-                 "claude_swap.oauth.build_token_status",
+                 "agy_swap._core.oauth.build_token_status",
                  side_effect=["oauth: fresh, refresh token yes", "oauth: expired, refresh token yes"],
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as fetch, \
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as fetch, \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup:
             switcher._token_status_lines(
@@ -2631,7 +2631,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             switcher.list_accounts()
 
         # API should NOT have been called — data came from the store
@@ -2672,7 +2672,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)) as mock_fetch:
             switcher.list_accounts()
 
@@ -2702,7 +2702,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)):
             switcher.list_accounts()
         capsys.readouterr()
@@ -2747,7 +2747,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)) as mock_fetch:
             switcher.list_accounts()
 
@@ -2794,7 +2794,7 @@ class TestListAccountsUsage:
         ), patch.object(
             switcher, "_read_account_credentials", return_value=backup_creds
         ), patch(
-            "claude_swap.oauth.try_fetch_usage_for_account",
+            "agy_swap._core.oauth.try_fetch_usage_for_account",
             return_value=oauth.UsageOutcome(refreshed),
         ) as mock_fetch:
             switcher.list_accounts()
@@ -2813,7 +2813,7 @@ class TestListAccountsUsage:
         must not gate it once it becomes active."""
         import time as time_mod
 
-        from claude_swap import poll_policy
+        from agy_swap._core import poll_policy
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -2894,7 +2894,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)) as mock_fetch:
             switcher.list_accounts(fetch=set())
         # Both accounts are stale (nothing stored) yet nobody may be fetched.
@@ -2903,7 +2903,7 @@ class TestListAccountsUsage:
         with patch.object(switcher, "_read_active_credentials",
                           return_value=ActiveCredentials(active_creds, False)), \
              patch.object(switcher, "_read_account_credentials", return_value=backup_creds), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(usage_result)) as mock_fetch:
             switcher.list_accounts(fetch={"2"})
         # Only the allowed slot is fetched.
@@ -2976,7 +2976,7 @@ class TestActiveAccountRefresh:
         Default to "probe failed" (resync skipped); tests exercising the
         oracle install their own patch inside this one's scope."""
         with patch(
-            "claude_swap.oauth.fetch_oauth_profile", return_value=None
+            "agy_swap._core.oauth.fetch_oauth_profile", return_value=None
         ):
             yield
 
@@ -2985,14 +2985,14 @@ class TestActiveAccountRefresh:
     ):
         """Expired + attributable → refresh under CC's locks, persist to live
         + backup, then fetch usage with the rotated token."""
-        from claude_swap.claude_locks import credentials_lock_dir, oauth_refresh_lock_dir
+        from agy_swap._core.claude_locks import credentials_lock_dir, oauth_refresh_lock_dir
 
         switcher = self._switcher(sample_sequence_data)
         usage_result = {"five_hour": {"pct": 10}}
         locks_held_during_post = {}
 
         def mock_refresh(credentials, **kw):
-            from claude_swap.claude_locks import config_lock_dir
+            from agy_swap._core.claude_locks import config_lock_dir
             locks_held_during_post["primary"] = oauth_refresh_lock_dir().is_dir()
             locks_held_during_post["legacy"] = credentials_lock_dir().is_dir()
             # CC holds only the CREDENTIAL locks across its POST; the config
@@ -3003,7 +3003,7 @@ class TestActiveAccountRefresh:
             return oauth.RefreshOutcome(self._REFRESHED, None)
 
         def mock_fetch(account_num, email, credentials, is_active, **_kw):
-            from claude_swap.claude_locks import config_lock_dir
+            from agy_swap._core.claude_locks import config_lock_dir
             assert is_active is True
             assert credentials == self._REFRESHED  # rotated token used for usage
             # All locks must be RELEASED before the usage fetch — only the
@@ -3019,9 +3019,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    side_effect=mock_fetch):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3063,9 +3063,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials"), \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=result), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 10}})), \
              caplog.at_level(logging.INFO, logger="claude-swap"):
             switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
@@ -3095,9 +3095,9 @@ class TestActiveAccountRefresh:
              patch.object(switcher, "_live_session_pids", return_value=[4242]), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3127,8 +3127,8 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    side_effect=mock_fetch):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3158,8 +3158,8 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3188,8 +3188,8 @@ class TestActiveAccountRefresh:
                  return_value=("console-api@token.local", ""),
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3211,9 +3211,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3233,7 +3233,7 @@ class TestActiveAccountRefresh:
         one of the two POSTs wins, the loser gets invalid_grant, and the
         strike lands on a live account.
         """
-        from claude_swap.locking import FileLock
+        from agy_swap._core.locking import FileLock
 
         switcher = self._switcher(sample_sequence_data)
         holder = FileLock(switcher.credentials_dir / ".consume-1.lock")
@@ -3245,11 +3245,11 @@ class TestActiveAccountRefresh:
             ), patch.object(
                 switcher, "_read_account_credentials", return_value=self._EXPIRED
             ), patch(
-                "claude_swap.oauth.try_refresh_oauth_credentials"
+                "agy_swap._core.oauth.try_refresh_oauth_credentials"
             ) as mock_refresh, patch(
-                "claude_swap.oauth.try_fetch_usage_for_account"
+                "agy_swap._core.oauth.try_fetch_usage_for_account"
             ), patch(
-                "claude_swap.switcher.FileLock",
+                "agy_swap._core.switcher.FileLock",
                 lambda path: FileLock(path, timeout=0.2),
             ):
                 result = switcher._fetch_active_usage(
@@ -3272,7 +3272,7 @@ class TestActiveAccountRefresh:
         """cswap's own account FileLock contending (another cswap operation in
         flight) must defer like a CC lock timeout — _fetch_account_usage's
         never-raises contract is what keeps the collect pass alive."""
-        from claude_swap.exceptions import LockError
+        from agy_swap._core.exceptions import LockError
 
         switcher = self._switcher(sample_sequence_data)
 
@@ -3280,10 +3280,10 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
-             patch("claude_swap.switcher.FileLock",
+             patch("agy_swap._core.switcher.FileLock",
                    side_effect=LockError("held elsewhere")), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3317,9 +3317,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3347,8 +3347,8 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=dead_backup
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", foreign_live)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3367,8 +3367,8 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3397,8 +3397,8 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -3430,8 +3430,8 @@ class TestActiveAccountRefresh:
                  return_value=("test@example.com", "org-OTHER"),
              ), \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", self._EXPIRED, org_uuid=""
             )
@@ -3471,9 +3471,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    side_effect=mock_fetch):
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", valid_but_revoked
@@ -3509,8 +3509,8 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=dead_backup
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome(None, error="http-401")):
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", valid_but_revoked
@@ -3526,7 +3526,7 @@ class TestActiveAccountRefresh:
         """Every pre-consumption defer (lock contention here) of a 401'd but
         locally-valid token must surface the 401 record, not the 'token
         expired' sentinel — same contract as the no-recovery bail-out."""
-        from claude_swap.claude_locks import oauth_refresh_lock_dir
+        from agy_swap._core.claude_locks import oauth_refresh_lock_dir
 
         switcher = self._switcher(sample_sequence_data)
         valid_but_revoked = json.dumps({
@@ -3546,9 +3546,9 @@ class TestActiveAccountRefresh:
                      switcher, "_read_account_credentials",
                      return_value=valid_but_revoked,
                  ), \
-                 patch("claude_swap.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
-                 patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-                 patch("claude_swap.oauth.try_fetch_usage_for_account",
+                 patch("agy_swap._core.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
+                 patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+                 patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                        return_value=oauth.UsageOutcome(None, error="http-401")):
                 result = switcher._fetch_active_usage(
                     "1", "test@example.com", valid_but_revoked
@@ -3575,7 +3575,7 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=no_rt
              ), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", no_rt)
 
         assert result.error == "no_refresh_token"
@@ -3595,7 +3595,7 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -3613,9 +3613,9 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "transient")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.error == "refresh-failed"
@@ -3628,7 +3628,7 @@ class TestActiveAccountRefresh:
     ):
         """A held CC lock (live refresh in flight) → clean sentinel, no POST,
         no takeover; the holder's rotation lands on its own."""
-        from claude_swap.claude_locks import oauth_refresh_lock_dir
+        from agy_swap._core.claude_locks import oauth_refresh_lock_dir
 
         switcher = self._switcher(sample_sequence_data)
         lock = oauth_refresh_lock_dir()
@@ -3638,9 +3638,9 @@ class TestActiveAccountRefresh:
                  patch.object(
                      switcher, "_read_account_credentials", return_value=self._EXPIRED
                  ), \
-                 patch("claude_swap.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
-                 patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-                 patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+                 patch("agy_swap._core.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
+                 patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+                 patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
                 result = switcher._fetch_active_usage(
                     "1", "test@example.com", self._EXPIRED
                 )
@@ -3667,9 +3667,9 @@ class TestActiveAccountRefresh:
              patch.object(switcher, "_write_credentials",
                           side_effect=OSError("disk full")), \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         write_backup.assert_called_once_with(
@@ -3693,8 +3693,8 @@ class TestActiveAccountRefresh:
             }
         })
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 3}})) as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", fresh)
 
@@ -3723,10 +3723,10 @@ class TestActiveAccountRefresh:
                  return_value=self._EXPIRED,   # stale lineage A
              ), \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.fetch_oauth_profile",
+             patch("agy_swap._core.oauth.fetch_oauth_profile",
                    return_value=self._PROFILE_SELF) as mock_probe, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 3}})):
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", self._REFRESHED
@@ -3758,7 +3758,7 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_read_credentials") as read_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 3}})):
             switcher._fetch_active_usage(
                 "1", "test@example.com", self._REFRESHED
@@ -3782,8 +3782,8 @@ class TestActiveAccountRefresh:
                  return_value=self._EXPIRED,
              ), \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.fetch_oauth_profile", **kwargs) as mock_probe, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.fetch_oauth_profile", **kwargs) as mock_probe, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 3}})):
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", self._REFRESHED
@@ -4002,8 +4002,8 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=backup_a
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", live_b
             )
@@ -4041,8 +4041,8 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", live_b
             )
@@ -4085,9 +4085,9 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok) as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})) as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", live_b
@@ -4139,11 +4139,11 @@ class TestActiveAccountRefresh:
              patch.object(switcher, "_write_credentials"), \
              patch.object(switcher, "_write_account_credentials",
                           side_effect=Exception("disk full")), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=refresh_results) as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})), \
-             patch("claude_swap.oauth.fetch_oauth_profile") as mock_probe:
+             patch("agy_swap._core.oauth.fetch_oauth_profile") as mock_probe:
             first = switcher._fetch_active_usage(
                 "1", "test@example.com", self._EXPIRED
             )
@@ -4178,8 +4178,8 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=successor
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})):
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", self._EXPIRED
@@ -4211,8 +4211,8 @@ class TestActiveAccountRefresh:
                  switcher, "_read_account_credentials", return_value=successor
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 5}})):
             result = switcher._fetch_active_usage("1", "test@example.com", live)
 
@@ -4226,10 +4226,10 @@ class TestActiveAccountRefresh:
         self, temp_home: Path, mock_claude_config: Path, sample_sequence_data: dict
     ):
         """Missing access token short-circuits before any fetch."""
-        from claude_swap.json_output import USAGE_NO_CREDENTIALS
+        from agy_swap._core.json_output import USAGE_NO_CREDENTIALS
 
         switcher = self._switcher(sample_sequence_data)
-        with patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", "")
         assert result.sentinel == USAGE_NO_CREDENTIALS
         mock_fetch.assert_not_called()
@@ -4239,7 +4239,7 @@ class TestActiveAccountRefresh:
     ):
         """End-to-end: --list shows the intentional line when the refresh was
         deferred (CC holds the lock) — the case the sentinel still covers."""
-        from claude_swap.claude_locks import oauth_refresh_lock_dir
+        from agy_swap._core.claude_locks import oauth_refresh_lock_dir
 
         switcher = self._switcher(sample_sequence_data)
         lock = oauth_refresh_lock_dir()
@@ -4251,8 +4251,8 @@ class TestActiveAccountRefresh:
                               return_value=self._EXPIRED), \
                  patch.object(switcher, "_read_credentials",
                               return_value=self._EXPIRED), \
-                 patch("claude_swap.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
-                 patch("claude_swap.oauth.try_fetch_usage_for_account",
+                 patch("agy_swap._core.claude_locks.DEFAULT_TIMEOUT_S", 0.3), \
+                 patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                        return_value=oauth.UsageOutcome(None)):
                 switcher.list_accounts()
         finally:
@@ -4276,9 +4276,9 @@ class TestActiveAccountRefresh:
              patch.object(switcher, "_live_session_pids", return_value=[]), \
              patch.object(switcher, "_write_credentials"), \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 25.0}})):
             entry = switcher._collect_usage_entries([info])["1"]
 
@@ -4308,8 +4308,8 @@ class TestActiveAccountRefresh:
              ), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.sentinel == USAGE_TOKEN_EXPIRED
@@ -4333,9 +4333,9 @@ class TestActiveAccountRefresh:
              patch.object(switcher, "_write_account_credentials",
                           side_effect=OSError("disk full")), \
              patch.object(switcher, "_write_credentials") as write_live, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._refresh_ok), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 4}})):
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
@@ -4354,9 +4354,9 @@ class TestActiveAccountRefresh:
              patch.object(
                  switcher, "_read_account_credentials", return_value=self._EXPIRED
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert result.error == "invalid_grant"
@@ -4383,8 +4383,8 @@ class TestActiveAccountRefresh:
                           return_value=("test@example.com", "")), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 7}})) as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", self._EXPIRED
@@ -4635,10 +4635,10 @@ class TestPerformSwitchPostDisplay:
                 # Patch the classifying base (refresh_oauth_credentials delegates
                 # to it), so both the proactive and 401-retry paths see the
                 # rotation regardless of which wrapper they call.
-                "claude_swap.oauth.try_refresh_oauth_credentials",
+                "agy_swap._core.oauth.try_refresh_oauth_credentials",
                 return_value=oauth.RefreshOutcome(rotated_creds, None),
             ), patch(
-                "claude_swap.oauth.request_usage_data",
+                "agy_swap._core.oauth.request_usage_data",
                 return_value={
                     "five_hour": {"utilization": 12.0, "resets_at": None},
                     "seven_day": {"utilization": 34.0, "resets_at": None},
@@ -4648,7 +4648,7 @@ class TestPerformSwitchPostDisplay:
                 # (issue #117) resolves the live credential's owner before
                 # backing it into slot 1 — answer with slot 1's identity so
                 # the capture proceeds as a legitimate own-credential backup.
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
                 return_value={
                     "uuid": "uuid-1",
                     "email": "test@example.com",
@@ -4921,7 +4921,7 @@ class TestPerformSwitchPostDisplay:
                 # provenance guard resolves the live credential's owner —
                 # answer with slot 4's identity so the backup is written as a
                 # legitimate rotation of the live-identity slot.
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
                 return_value={
                     "uuid": "",
                     "email": "realiti44@gmail.com",
@@ -5132,7 +5132,7 @@ class TestPerformSwitchPostDisplay:
         config_path, _ = self._direct_activation_with_failing_sequence_write(
             temp_home,
             lambda: monkeypatch.setattr(
-                "claude_swap.fsutil.replace_with_retry", refuse
+                "agy_swap._core.fsutil.replace_with_retry", refuse
             ),
         )
         written = json.loads(config_path.read_text())
@@ -5347,7 +5347,7 @@ class TestSwitchToSelfSlotAndForce:
 class TestAccountInfoOrgFields:
     def test_account_info_includes_org_fields(self):
         """AccountInfo should store organization UUID and name."""
-        from claude_swap.models import AccountInfo
+        from agy_swap._core.models import AccountInfo
         info = AccountInfo(
             email="user@example.com",
             uuid="user-uuid",
@@ -5361,7 +5361,7 @@ class TestAccountInfoOrgFields:
 
     def test_account_info_personal_account_has_empty_org(self):
         """Personal accounts should have empty string for organization fields."""
-        from claude_swap.models import AccountInfo
+        from agy_swap._core.models import AccountInfo
         info = AccountInfo.from_dict(1, {
             "email": "user@example.com",
             "uuid": "user-uuid",
@@ -5372,7 +5372,7 @@ class TestAccountInfoOrgFields:
 
     def test_account_info_to_dict_includes_org_fields(self):
         """to_dict() should include organization fields."""
-        from claude_swap.models import AccountInfo
+        from agy_swap._core.models import AccountInfo
         info = AccountInfo(
             email="user@example.com",
             uuid="user-uuid",
@@ -5387,7 +5387,7 @@ class TestAccountInfoOrgFields:
 
     def test_account_info_is_organization_property(self):
         """is_organization should be determined by organizationUuid presence."""
-        from claude_swap.models import AccountInfo
+        from agy_swap._core.models import AccountInfo
         org = AccountInfo.from_dict(1, {"email": "u@e.com", "uuid": "u", "added": "", "organizationUuid": "o"})
         personal = AccountInfo.from_dict(2, {"email": "u@e.com", "uuid": "u", "added": ""})
         assert org.is_organization is True
@@ -5395,7 +5395,7 @@ class TestAccountInfoOrgFields:
 
     def test_account_info_display_label(self):
         """display_label should include org name or personal tag."""
-        from claude_swap.models import AccountInfo
+        from agy_swap._core.models import AccountInfo
         org = AccountInfo(email="u@e.com", uuid="u", organization_uuid="o",
                           organization_name="Acme", added="", number=1)
         personal = AccountInfo(email="u@e.com", uuid="u", organization_uuid="",
@@ -5409,7 +5409,7 @@ class TestAccountInfoOrgFields:
 class TestAccountExistsCompositeKey:
     def test_distinguishes_org_and_personal(self, temp_home, mock_credentials_file):
         """Accounts with same email but different organizationUuid should be treated as distinct."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         backup_dir = get_backup_root()
         backup_dir.mkdir(parents=True, exist_ok=True)
         (backup_dir / "sequence.json").write_text(json.dumps({
@@ -5437,21 +5437,21 @@ class TestAccountExistsCompositeKey:
 class TestGetCurrentAccountOrgSupport:
     def test_returns_org_info(self, temp_home, mock_org_claude_config):
         """_get_current_account should return (email, organization_uuid) tuple."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         switcher = ClaudeAccountSwitcher()
         result = switcher._get_current_account()
         assert result == ("user@example.com", "org-uuid-5678")
 
     def test_returns_empty_org_for_personal(self, temp_home, mock_personal_claude_config):
         """Personal account should return tuple with empty string for organization_uuid."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         switcher = ClaudeAccountSwitcher()
         result = switcher._get_current_account()
         assert result == ("user@example.com", "")
 
     def test_returns_none_when_no_config(self, temp_home):
         """Should return None when config file does not exist."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         switcher = ClaudeAccountSwitcher()
         result = switcher._get_current_account()
         assert result is None
@@ -5469,17 +5469,17 @@ class TestDeadTokenQuarantine:
 
     def _make_dead(self, switcher, num="2", identity=("test@example.com", "")):
         store = switcher._usage_store
-        from claude_swap.usage_store import FetchRecord
+        from agy_swap._core.usage_store import FetchRecord
         store.record({num: FetchRecord(error="invalid_grant")}, {num: identity})
 
     def test_collector_surfaces_relogin_sentinel_and_skips_fetch(self, temp_home):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
         self._make_dead(switcher)
         info = [(2, "test@example.com", "Org", "", False, self._dead_creds(), "")]
 
-        with patch("claude_swap.oauth.try_fetch_usage_for_account") as fetch:
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account") as fetch:
             entries = switcher._collect_usage_entries(info)
 
         assert entries["2"].sentinel == USAGE_RELOGIN_REQUIRED
@@ -5489,8 +5489,8 @@ class TestDeadTokenQuarantine:
         # A fetch that returns invalid_grant crosses the dead threshold this pass;
         # the pre-fetch quarantine scan couldn't see it, so the collector must
         # still render "re-login needed" now, not only on the next refresh.
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
-        from claude_swap.usage_store import FetchRecord
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.usage_store import FetchRecord
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
         info = [(2, "test@example.com", "Org", "", False, self._dead_creds(), "")]
@@ -5527,7 +5527,7 @@ class TestDeadTokenQuarantine:
         """
         from datetime import datetime, timezone
 
-        from claude_swap.usage_store import SERVE_TTL_S, FetchRecord
+        from agy_swap._core.usage_store import SERVE_TTL_S, FetchRecord
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -5651,7 +5651,7 @@ class TestDeadTokenQuarantine:
 class TestAddAccountOrgFields:
     def test_allows_same_email_different_org(self, temp_home):
         """Should allow adding same-email account if organizationUuid differs."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         fake_creds = json.dumps({"claudeAiOauth": {"accessToken": "test-token"}})
         config_path = temp_home / ".claude.json"
@@ -5686,7 +5686,7 @@ class TestAddAccountOrgFields:
 
     def test_blocks_true_duplicate(self, temp_home):
         """Should block adding an account with identical (email, organizationUuid) combination."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         fake_creds = json.dumps({"claudeAiOauth": {"accessToken": "test-token"}})
         config_path = temp_home / ".claude.json"
@@ -5719,7 +5719,7 @@ class TestAddAccountOrgFields:
 
     def test_stores_org_name_in_sequence(self, temp_home):
         """add_account should store organizationName in sequence.json."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         fake_creds = json.dumps({"claudeAiOauth": {"accessToken": "test-token"}})
         config_path = temp_home / ".claude.json"
@@ -5746,7 +5746,7 @@ class TestAddAccountOrgFields:
 class TestResolveIdentifierAmbiguity:
     def test_by_number_always_works(self, temp_home, sample_sequence_data_with_org):
         """Account number identifier should always resolve correctly."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         backup_dir = get_backup_root()
         backup_dir.mkdir(parents=True, exist_ok=True)
         (backup_dir / "sequence.json").write_text(json.dumps(sample_sequence_data_with_org))
@@ -5756,8 +5756,8 @@ class TestResolveIdentifierAmbiguity:
 
     def test_raises_on_ambiguous_email(self, temp_home, sample_sequence_data_with_org):
         """Should raise ConfigError when email matches multiple accounts."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
-        from claude_swap.exceptions import ConfigError
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.exceptions import ConfigError
         backup_dir = get_backup_root()
         backup_dir.mkdir(parents=True, exist_ok=True)
         (backup_dir / "sequence.json").write_text(json.dumps(sample_sequence_data_with_org))
@@ -5767,7 +5767,7 @@ class TestResolveIdentifierAmbiguity:
 
     def test_unique_email_still_works(self, temp_home, sample_sequence_data):
         """Unique email should still resolve to the correct account number."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         backup_dir = get_backup_root()
         backup_dir.mkdir(parents=True, exist_ok=True)
         (backup_dir / "sequence.json").write_text(json.dumps(sample_sequence_data))
@@ -5781,7 +5781,7 @@ class TestListAccountsOrgDisplay:
     def test_shows_org_name_and_personal(self, temp_home, mock_credentials_file,
                                          sample_sequence_data_with_org, capsys):
         """list_accounts should display org name and personal tag."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         from unittest.mock import patch
 
         backup_dir = get_backup_root()
@@ -5799,7 +5799,7 @@ class TestListAccountsOrgDisplay:
         }))
 
         switcher = ClaudeAccountSwitcher()
-        with patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         out = capsys.readouterr().out
@@ -5810,7 +5810,7 @@ class TestListAccountsOrgDisplay:
     def test_active_account_detected_by_org_uuid(self, temp_home, mock_credentials_file,
                                                    sample_sequence_data_with_org, capsys):
         """Only the account matching current org_uuid should be marked (active)."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         from unittest.mock import patch
 
         backup_dir = get_backup_root()
@@ -5826,7 +5826,7 @@ class TestListAccountsOrgDisplay:
         }))
 
         switcher = ClaudeAccountSwitcher()
-        with patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         out = capsys.readouterr().out
@@ -5840,7 +5840,7 @@ class TestListAccountsOrgDisplay:
 class TestBackwardCompatibility:
     def test_old_sequence_json_without_org_fields(self, temp_home, sample_sequence_data, capsys):
         """Old sequence.json without organizationUuid should work correctly."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
         from unittest.mock import patch
 
         backup_dir = get_backup_root()
@@ -5858,7 +5858,7 @@ class TestBackwardCompatibility:
         (temp_home / ".claude" / ".credentials.json").write_text('{"accessToken": "tok"}')
 
         switcher = ClaudeAccountSwitcher()
-        with patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         out = capsys.readouterr().out
@@ -5867,7 +5867,7 @@ class TestBackwardCompatibility:
 
     def test_status_with_old_sequence_json(self, temp_home, sample_sequence_data, capsys):
         """status should display personal for old sequence.json entries."""
-        from claude_swap.switcher import ClaudeAccountSwitcher
+        from agy_swap._core.switcher import ClaudeAccountSwitcher
 
         backup_dir = get_backup_root()
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -5939,7 +5939,7 @@ class TestUpgradeMigration:
         )
 
         switcher = ClaudeAccountSwitcher()
-        with patch("claude_swap.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
+        with patch("agy_swap._core.oauth.try_fetch_usage_for_account", return_value=oauth.UsageOutcome(None)):
             switcher.list_accounts()
 
         out = capsys.readouterr().out
@@ -6267,7 +6267,7 @@ class TestPurgeLegacyCleanup:
         reappeared — e.g. a user manually backing up to the old path, or a
         third-party tool restoring a snapshot.
         """
-        from claude_swap.paths import get_backup_root, get_legacy_backup_root
+        from agy_swap._core.paths import get_backup_root, get_legacy_backup_root
 
         self._ensure_linux_layout(monkeypatch)
         backup_dir = get_backup_root()
@@ -6308,7 +6308,7 @@ class TestPurgeLegacyCleanup:
     def test_purge_prompt_omits_legacy_when_absent(
         self, temp_home: Path, monkeypatch: pytest.MonkeyPatch, capsys
     ):
-        from claude_swap.paths import get_backup_root, get_legacy_backup_root
+        from agy_swap._core.paths import get_backup_root, get_legacy_backup_root
 
         self._ensure_linux_layout(monkeypatch)
         backup_dir = get_backup_root()
@@ -6394,7 +6394,7 @@ class TestPurgeQuarantineWarning:
         this home. Unlinking it under a launch that holds it lets the next
         one take a fresh copy at the same time, so purge must not tidy it
         away with the rest."""
-        from claude_swap.session import MIGRATION_LOCK
+        from agy_swap._core.session import MIGRATION_LOCK
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -6584,7 +6584,7 @@ class TestAddAccountFromToken:
         """Refreshing a token in place must lift the dead-token quarantine, so a
         stale strike doesn't leave the account stuck at 're-login needed' and
         never fetching the new token (mirrors add_account)."""
-        from claude_swap.usage_store import FetchRecord
+        from agy_swap._core.usage_store import FetchRecord
         switcher = self._make_switcher(temp_home)
         with patch.object(switcher, "_write_account_credentials"), \
              patch.object(switcher, "_write_account_config"):
@@ -6605,7 +6605,7 @@ class TestAddAccountFromToken:
     def test_new_write_clears_stale_quarantine(self, temp_home):
         """Writing a fresh credential into a slot whose lingering usage row still
         carries a dead-token strike (same identity) must start it clean."""
-        from claude_swap.usage_store import FetchRecord
+        from agy_swap._core.usage_store import FetchRecord
         switcher = self._make_switcher(temp_home)
         identity = ("user@example.com", "")
         switcher._usage_store.record(
@@ -6767,7 +6767,7 @@ class TestPurge:
         })
 
         with patch("builtins.input", return_value="y"), \
-             patch("claude_swap.switcher.macos_keychain") as mock_kc:
+             patch("agy_swap._core.switcher.macos_keychain") as mock_kc:
             switcher.purge()
 
         # New security service: account + legacy account-None both cleaned, then
@@ -6926,7 +6926,7 @@ class TestSwitchSkipsBrokenSlots:
 
     def test_switch_to_missing_credentials_actionable_error(self, temp_home: Path):
         """switch_to a broken target raises with the new credentials message."""
-        from claude_swap.exceptions import SwitchError
+        from agy_swap._core.exceptions import SwitchError
 
         s = self._setup(temp_home)
         self._seed(s, 1, "a@example.com")
@@ -6951,7 +6951,7 @@ class TestSwitchSkipsBrokenSlots:
 
     def test_switch_to_missing_config_actionable_error(self, temp_home: Path):
         """switch_to a target with creds but no config raises a distinct error."""
-        from claude_swap.exceptions import SwitchError
+        from agy_swap._core.exceptions import SwitchError
 
         s = self._setup(temp_home)
         self._seed(s, 1, "a@example.com")
@@ -7490,8 +7490,8 @@ class TestClaudeCodeLockCooperation:
     def test_preheld_cc_lock_fails_cleanly_without_mutation(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap import claude_locks
-        from claude_swap.exceptions import ClaudeCodeLockTimeout
+        from agy_swap._core import claude_locks
+        from agy_swap._core.exceptions import ClaudeCodeLockTimeout
 
         s = self._setup(temp_home)
         self._seed(s, 1, "a@example.com")
@@ -7709,7 +7709,7 @@ class TestMacosKeychainFallback:
         s = self._macos_switcher()
         acct = macos_keychain.keychain_account_name()
         block_real_keychain.data[(CLAUDE_CODE_KEYCHAIN_SERVICE, acct)] = "FROM-KC"
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
 
         calls = {"n": 0}
         real_get = macos_keychain.get_password
@@ -7734,7 +7734,7 @@ class TestMacosKeychainFallback:
         # fallback → report keychain_unavailable, distinct from an empty slot.
         s = self._macos_switcher()
         monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
         assert not get_credentials_path().exists()
 
         result = s._read_active_credentials()
@@ -7753,7 +7753,7 @@ class TestMacosKeychainFallback:
         cred.parent.mkdir(parents=True, exist_ok=True)
         cred.write_text("FROM-FILE")
         monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
 
         result = s._read_active_credentials()
         assert result.value == "FROM-FILE"
@@ -7783,7 +7783,7 @@ class TestMacosKeychainFallback:
         s = self._macos_switcher()
         s._write_json(s.sequence_file, sample_sequence_data)
         monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
         assert not get_credentials_path().exists()
 
         s.list_accounts()
@@ -8338,7 +8338,7 @@ class TestProvenanceGuard:
 
     def _run_switch(self, switcher, resolver=None, quiet=True):
         with patch.object(switcher, "list_accounts"), patch(
-            "claude_swap.oauth.fetch_oauth_profile",
+            "agy_swap._core.oauth.fetch_oauth_profile",
             side_effect=(lambda token: resolver) if resolver is not None
             else (lambda token: None),
         ):
@@ -8390,7 +8390,7 @@ class TestProvenanceGuard:
         )
         try:
             with patch(
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
             ) as profile:
                 with patch.object(switcher, "list_accounts"):
                     op = switcher._perform_switch("2")
@@ -8534,7 +8534,7 @@ class TestProvenanceGuard:
         """``switch_to(target)`` through the public entry point, with the
         identity lookup answering ``resolver`` (nothing by default)."""
         with patch.object(switcher, "list_accounts"), patch(
-            "claude_swap.oauth.fetch_oauth_profile",
+            "agy_swap._core.oauth.fetch_oauth_profile",
             side_effect=lambda token: resolver,
         ):
             return switcher.switch_to(target, json_output=True)
@@ -9428,7 +9428,7 @@ class TestProvenanceGuard:
         )
         try:
             with patch.object(switcher, "list_accounts"), patch(
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
                 side_effect=OSError("network down"),
             ):
                 op = switcher._perform_switch("2", emit_output=False)
@@ -9824,7 +9824,7 @@ class TestSelfSwitchProvenance:
             switcher, creds_store, configs_store, live_state,
         )
         try:
-            with patch("claude_swap.oauth.fetch_oauth_profile", return_value=None):
+            with patch("agy_swap._core.oauth.fetch_oauth_profile", return_value=None):
                 result = switcher.switch_to("1", json_output=True)
         finally:
             for p in patches:
@@ -9858,7 +9858,7 @@ class TestSelfSwitchProvenance:
         )
         try:
             with patch(
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
                 return_value={"uuid": "uuid-1", "email": "test@example.com",
                               "organizationUuid": ""},
             ), patch.object(switcher, "list_accounts"):
@@ -10187,7 +10187,7 @@ class TestStashAndRetentionStore:
         fd, a filesystem quirk) but leaves an unreadable ``.enc`` behind
         must abort the commit, not report success.
         """
-        from claude_swap.exceptions import CredentialError
+        from agy_swap._core.exceptions import CredentialError
 
         switcher = self._switcher(temp_home)
         store = switcher._store
@@ -10248,9 +10248,9 @@ class TestActiveRefreshProvenance:
              patch.object(switcher, "_live_session_pids", return_value=[]), \
              patch.object(switcher, "_write_credentials"), \
              patch.object(switcher, "_write_account_credentials"), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account",
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account",
                    return_value=oauth.UsageOutcome({"five_hour": {"pct": 1}})):
             switcher._fetch_active_usage("1", "test@example.com", self._LIVE)
 
@@ -10280,9 +10280,9 @@ class TestActiveRefreshProvenance:
              patch.object(switcher, "_read_account_credentials", return_value=backup), \
              patch.object(switcher, "_write_credentials") as write_live, \
              patch.object(switcher, "_write_account_credentials") as write_backup, \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(refreshed, None)), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account", side_effect=mock_fetch):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account", side_effect=mock_fetch):
             result = switcher._fetch_active_usage("1", "test@example.com", self._LIVE)
 
         assert result.usage == {"five_hour": {"pct": 10}}
@@ -10762,7 +10762,7 @@ class TestUuidConflictClassification:
             with patch.object(switcher, "list_accounts"), patch(
                 # Same email/org as slot 1 — but a different, non-empty uuid
                 # (slot 1 stores uuid-1). Must NOT classify as own-rotated.
-                "claude_swap.oauth.fetch_oauth_profile",
+                "agy_swap._core.oauth.fetch_oauth_profile",
                 return_value={
                     "uuid": "uuid-recycled-email",
                     "email": "test@example.com",
@@ -10940,7 +10940,7 @@ class TestRemoveAccountPrunesMappings:
     """Removing an account drops any directory mappings pointing at it."""
 
     def test_remove_account_prunes_mappings(self, temp_home, monkeypatch):
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -10983,7 +10983,7 @@ class TestRemoveAccountPrunesMappings:
 
     def test_slot_overwrite_prunes_displaced_mappings(self, temp_home):
         """Overwriting a slot with a different account drops the old one's mappings."""
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         fake_creds = json.dumps({"claudeAiOauth": {"accessToken": "tok"}})
 
@@ -11007,7 +11007,7 @@ class TestRemoveAccountPrunesMappings:
 
     def test_slot_migration_keeps_mappings(self, temp_home):
         """Moving an account to another slot keeps its identity-keyed mappings."""
-        from claude_swap.mappings import MappingStore
+        from agy_swap._core.mappings import MappingStore
 
         fake_creds = json.dumps({"claudeAiOauth": {"accessToken": "tok"}})
 
@@ -11511,7 +11511,7 @@ class TestDegradedReadProvenance:
         Fixed by the same provenance split as the degraded flag; pinned
         separately because it is a different consumer and a different remedy.
         """
-        from claude_swap.credentials import Platform
+        from agy_swap._core.credentials import Platform
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -11543,7 +11543,7 @@ class TestDegradedReadProvenance:
         account), the conflation disables active-token refresh for the whole
         process: one file-mode write and every later collect pass defers.
         """
-        from claude_swap.credentials import Platform
+        from agy_swap._core.credentials import Platform
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -11578,7 +11578,7 @@ class TestDegradedReadProvenance:
         cred.parent.mkdir(parents=True, exist_ok=True)
         cred.write_text("FROM-FILE")
         monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
         result = s._read_active_credentials()
         assert result.value == "FROM-FILE"
         assert result.keychain_unavailable is False  # display contract intact
@@ -11610,8 +11610,8 @@ class TestDegradedReadProvenance:
         """The field incident: keychain unreadable, stale file+backup agree,
         token expired → the fetch path must NOT POST the (possibly superseded)
         rt. It defers with the keychain-unavailable sentinel; no strike."""
-        from claude_swap.credentials import ActiveCredentials
-        from claude_swap.json_output import USAGE_KEYCHAIN_UNAVAILABLE
+        from agy_swap._core.credentials import ActiveCredentials
+        from agy_swap._core.json_output import USAGE_KEYCHAIN_UNAVAILABLE
 
         sample_sequence_data["accounts"]["1"]["email"] = "test@example.com"
         switcher = ClaudeAccountSwitcher()
@@ -11632,8 +11632,8 @@ class TestDegradedReadProvenance:
         with patch.object(
                  switcher, "_read_account_credentials", return_value=stale
              ), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_refresh, \
-             patch("claude_swap.oauth.try_fetch_usage_for_account") as mock_fetch:
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_refresh, \
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account") as mock_fetch:
             result = switcher._fetch_active_usage(
                 "1", "test@example.com", stale
             )
@@ -11657,7 +11657,7 @@ class TestDegradedReadProvenance:
         read-only command. Every test above sets the flag by hand ("as
         _build_accounts_info would"), so none of them notices it is not set.
         """
-        from claude_swap.credentials import ActiveCredentials
+        from agy_swap._core.credentials import ActiveCredentials
 
         sample_sequence_data["accounts"]["1"]["email"] = "test@example.com"
         s = ClaudeAccountSwitcher()
@@ -11676,7 +11676,7 @@ class TestDegradedReadProvenance:
         assert s._active_read_degraded is False              # default
 
         with patch.object(s, "_read_account_credentials", return_value=stale), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account"):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account"):
             s._active_account_usage("1", "test@example.com", "")
 
         assert s._active_read_degraded is True, (
@@ -11889,7 +11889,7 @@ class TestBackupUnreadableDisplay:
         self, temp_home: Path, monkeypatch, block_real_keychain,
         sample_sequence_data: dict,
     ):
-        from claude_swap.json_output import (
+        from agy_swap._core.json_output import (
             USAGE_KEYCHAIN_UNAVAILABLE, USAGE_NO_CREDENTIALS,
         )
         s = ClaudeAccountSwitcher()
@@ -11907,7 +11907,7 @@ class TestBackupUnreadableDisplay:
     def test_idle_slot_absent_backup_still_no_credentials(
         self, temp_home: Path, block_real_keychain,
     ):
-        from claude_swap.json_output import USAGE_NO_CREDENTIALS
+        from agy_swap._core.json_output import USAGE_NO_CREDENTIALS
         s = ClaudeAccountSwitcher()
         s.platform = Platform.MACOS
         s._setup_directories()
@@ -11930,7 +11930,7 @@ class TestBackupUnreadableDisplay:
         Platform-independent reproduction: the read error comes from the
         plaintext file, not the Keychain.
         """
-        from claude_swap.json_output import USAGE_KEYCHAIN_UNAVAILABLE
+        from agy_swap._core.json_output import USAGE_KEYCHAIN_UNAVAILABLE
 
         s = ClaudeAccountSwitcher()
         s.platform = Platform.LINUX
@@ -12097,7 +12097,7 @@ class TestConsumeGate:
             posted["creds"] = credentials
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             # caller holds a STALE snapshot (_OLD); gate must ignore it
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
@@ -12128,7 +12128,7 @@ class TestConsumeGate:
             )
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12155,7 +12155,7 @@ class TestConsumeGate:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)), \
              caplog.at_level(logging.INFO, logger="claude-swap"):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
@@ -12176,7 +12176,7 @@ class TestConsumeGate:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")), \
              caplog.at_level(logging.INFO, logger="claude-swap"):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
@@ -12197,7 +12197,7 @@ class TestConsumeGate:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=KeyboardInterrupt), \
              caplog.at_level(logging.INFO, logger="claude-swap"), \
              pytest.raises(KeyboardInterrupt):
@@ -12219,7 +12219,7 @@ class TestConsumeGate:
         s._write_account_credentials("1", "test@example.com", self._OLD)
         s._write_credentials(self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post, \
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post, \
              caplog.at_level(logging.INFO, logger="claude-swap"):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12241,7 +12241,7 @@ class TestConsumeGate:
             }
         }))
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
         post.assert_not_called()
@@ -12263,7 +12263,7 @@ class TestConsumeGate:
             }
         }))
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)) as post:
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12275,14 +12275,14 @@ class TestConsumeGate:
         self, temp_home: Path, sample_sequence_data: dict
     ):
         """A live store that was read and is empty holds nobody's grant."""
-        from claude_swap.credentials import ActiveCredentials
+        from agy_swap._core.credentials import ActiveCredentials
 
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
         with patch.object(s, "_read_active_credentials",
                           return_value=ActiveCredentials("", False)), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)) as post:
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12307,7 +12307,7 @@ class TestConsumeGate:
     ):
         """Whether the live login holds the grant is unknown, so nothing is
         POSTed and nothing strikes: the next pass reads again."""
-        from claude_swap.credentials import ActiveCredentials
+        from agy_swap._core.credentials import ActiveCredentials
 
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
@@ -12315,7 +12315,7 @@ class TestConsumeGate:
         with patch.object(
             s, "_read_active_credentials",
             return_value=ActiveCredentials(value, keychain_unavailable, degraded),
-        ), patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        ), patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
         post.assert_not_called()
@@ -12330,7 +12330,7 @@ class TestConsumeGate:
         (claude rotated inside the profile — #96's shape) means the backup rt
         is the consumed predecessor: the gate must resync profile→backup and
         POST the profile's rt, never the backup's."""
-        from claude_swap.session import session_dir_for
+        from agy_swap._core.session import session_dir_for
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
         profile_newer = json.dumps({
@@ -12348,7 +12348,7 @@ class TestConsumeGate:
             posted["creds"] = credentials
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
              patch.object(s, "_live_session_pids", return_value=[]):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
@@ -12361,7 +12361,7 @@ class TestConsumeGate:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12415,7 +12415,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12505,7 +12505,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12601,7 +12601,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(None, "invalid_grant")
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12634,7 +12634,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12674,7 +12674,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12705,7 +12705,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -12732,7 +12732,7 @@ class TestConsumeGate:
         Pinned because it is defined behaviour on a path no test covered
         before, which is exactly the kind that gets "fixed" back.
         """
-        from claude_swap.session import session_dir_for
+        from agy_swap._core.session import session_dir_for
         s = self._switcher(sample_sequence_data)
         # No stored credential for slot 1 — but a profile that outlived it.
         profile_newer = json.dumps({
@@ -12750,7 +12750,7 @@ class TestConsumeGate:
             posted.append(credentials)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
              patch.object(s, "_live_session_pids", return_value=[]):
             result = s.consume_backup_grant("1", "test@example.com", self._OLD)
@@ -12803,10 +12803,10 @@ class TestInactiveRefreshRoutesThroughGate:
             direct["called"] = True
             return oauth.RefreshOutcome(None, "transient")
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=direct_post), \
              patch.object(s, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.request_usage_data",
+             patch("agy_swap._core.oauth.request_usage_data",
                    return_value={"five_hour": {"utilization": 5}}):
             info = (2, "b@example.com", "", "", False, expired, "")
             record = s._fetch_account_usage(info)
@@ -12838,9 +12838,9 @@ class TestInactiveRefreshRoutesThroughGate:
         s._write_account_credentials("2", "b@example.com", expired)
         s._write_credentials(expired)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post, \
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post, \
              patch.object(s, "_live_session_pids", return_value=[]), \
-             patch("claude_swap.oauth.request_usage_data") as usage:
+             patch("agy_swap._core.oauth.request_usage_data") as usage:
             info = (2, "b@example.com", "", "", False, expired, "")
             record = s._fetch_account_usage(info)
 
@@ -12860,8 +12860,8 @@ class TestStrikeUnbindsInCollector:
         self, temp_home: Path, mock_claude_config: Path,
         sample_sequence_data: dict, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
-        from claude_swap.usage_store import FetchRecord as StoreRecord
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.usage_store import FetchRecord as StoreRecord
         sample_sequence_data["accounts"]["2"] = {
             "email": "b@example.com", "uuid": "u2",
             "organizationUuid": "", "organizationName": "",
@@ -12911,7 +12911,7 @@ class TestStoreResolutionParity:
             "claudeAiOauth": {"accessToken": "a", "refreshToken": "rt",
                               "expiresAt": 1000}})
         s._write_account_credentials("1", "test@example.com", creds)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as mock_post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as mock_post:
             result = s.consume_backup_grant("1", "test@example.com", creds)
         mock_post.assert_not_called()
         assert result.error == "store-unmirrored"
@@ -12944,7 +12944,7 @@ class TestStoreResolutionParity:
         fresh = json.dumps({
             "claudeAiOauth": {"accessToken": "b", "refreshToken": "rt2",
                               "expiresAt": 9999999999000}})
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(fresh, None)):
             result = s.consume_backup_grant("1", "test@example.com", creds)
         assert result.credentials == fresh
@@ -13001,7 +13001,7 @@ class TestStoreResolutionParity:
         cred = get_credentials_path()
         cred.parent.mkdir(parents=True, exist_ok=True)
         cred.write_text("STALE-FALLBACK-PLAINTEXT")
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
         monkeypatch.delenv("CLAUDE_SECURESTORAGE_CONFIG_DIR", raising=False)
 
@@ -13044,7 +13044,7 @@ class TestStoreResolutionParity:
         cred = get_credentials_path()
         cred.parent.mkdir(parents=True, exist_ok=True)
         cred.write_text("STALE-FALLBACK-PLAINTEXT")
-        monkeypatch.setattr("claude_swap.credentials._ACTIVE_READ_RETRY_DELAY", 0)
+        monkeypatch.setattr("agy_swap._core.credentials._ACTIVE_READ_RETRY_DELAY", 0)
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
         monkeypatch.delenv("CLAUDE_SECURESTORAGE_CONFIG_DIR", raising=False)
         monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
@@ -13075,11 +13075,11 @@ class TestConsumeGateLockFailures:
     def test_lock_failure_before_post_is_transient(
         self, temp_home: Path, sample_sequence_data: dict, monkeypatch
     ):
-        from claude_swap.exceptions import LockError as LE
+        from agy_swap._core.exceptions import LockError as LE
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        from claude_swap.locking import FileLock as real_lock
+        from agy_swap._core.locking import FileLock as real_lock
 
         class FailingLock:
             def __init__(self, *a, **k): pass
@@ -13090,8 +13090,8 @@ class TestConsumeGateLockFailures:
             def __enter__(self): raise LE("held elsewhere")
             def __exit__(self, *a): return False
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", FailingLock)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", FailingLock)
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         post.assert_not_called()          # nothing consumed
         assert out.error == "transient"   # clean defer, no raise
@@ -13099,10 +13099,10 @@ class TestConsumeGateLockFailures:
     def test_lock_failure_after_post_stashes_successor(
         self, temp_home: Path, sample_sequence_data: dict, monkeypatch
     ):
-        from claude_swap.exceptions import LockError as LE
+        from agy_swap._core.exceptions import LockError as LE
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
-        from claude_swap.locking import FileLock as real_lock
+        from agy_swap._core.locking import FileLock as real_lock
         calls = {"n": 0}
 
         class SecondLockFails:
@@ -13122,8 +13122,8 @@ class TestConsumeGateLockFailures:
             def __exit__(self, *a):
                 return self._inner.__exit__(*a)
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", SecondLockFails)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", SecondLockFails)
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         # successor survives: returned to the caller AND stashed
@@ -13144,8 +13144,8 @@ class TestConsumeGateLockFailures:
         LockError here, which aborted the tick — safe by accident. Stashing is
         the better behaviour; reporting it as success is not.
         """
-        from claude_swap.exceptions import LockError as LE
-        from claude_swap.locking import FileLock as real_lock
+        from agy_swap._core.exceptions import LockError as LE
+        from agy_swap._core.locking import FileLock as real_lock
 
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
@@ -13166,8 +13166,8 @@ class TestConsumeGateLockFailures:
             def __exit__(self, *a):
                 return self._inner.__exit__(*a)
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", SecondLockFails)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", SecondLockFails)
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13229,7 +13229,7 @@ class TestPermanentlyUnreadableStashRow:
         entry_path = s._store._stash_entry_path(entry_id)
         entry_path.chmod(0o000)
         try:
-            with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+            with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
                 errors = {
                     s.consume_backup_grant(
                         "1", "test@example.com", self._OLD
@@ -13261,8 +13261,8 @@ class TestPermanentlyUnreadableStashRow:
         known to be expired. (The third seam, the tick's own message, has a
         behavioural test in ``tests/test_autoswitch.py``.)
         """
-        from claude_swap.oauth import _DETERMINISTIC_REFRESH_ERRORS
-        from claude_swap.switcher import ERROR_NOTES
+        from agy_swap._core.oauth import _DETERMINISTIC_REFRESH_ERRORS
+        from agy_swap._core.switcher import ERROR_NOTES
 
         assert "cswap unclaimed" in ERROR_NOTES["stash-unreadable"]
         assert "stash-unreadable" in _DETERMINISTIC_REFRESH_ERRORS
@@ -13277,7 +13277,7 @@ class TestHealedStrikeUnblocksFetching:
         self, temp_home: Path, mock_claude_config: Path,
         sample_sequence_data: dict,
     ):
-        from claude_swap.usage_store import FetchRecord as StoreRecord
+        from agy_swap._core.usage_store import FetchRecord as StoreRecord
         sample_sequence_data["accounts"]["2"] = {
             "email": "b@example.com", "uuid": "u2",
             "organizationUuid": "", "organizationName": "",
@@ -13349,7 +13349,7 @@ class TestGateUltraReviewFixes:
             s._store._write_account_credentials("1", "test@example.com", racer)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=refresh_then_lose_the_race):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13397,7 +13397,7 @@ class TestGateUltraReviewFixes:
         with patch.object(s, "_read_account_credentials", return_value=THIRD), \
              patch.object(s, "_read_account_credentials_ex",
                           side_effect=read_ex), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13441,7 +13441,7 @@ class TestGateUltraReviewFixes:
             order.append("read")
             return real_lock(*a, **k)
 
-        from claude_swap.locking import FileLock as real_filelock
+        from agy_swap._core.locking import FileLock as real_filelock
 
         class WatchedLock:
             def __init__(self, path, *a, **k):
@@ -13458,9 +13458,9 @@ class TestGateUltraReviewFixes:
             def __exit__(self, *a):
                 return self._inner.__exit__(*a)
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", WatchedLock)
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", WatchedLock)
         with patch.object(s, "_read_account_credentials", side_effect=watched_read), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13484,7 +13484,7 @@ class TestGateUltraReviewFixes:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        from claude_swap.locking import FileLock as real_filelock
+        from agy_swap._core.locking import FileLock as real_filelock
 
         class ConsumeLockBusy:
             def __init__(self, path, *a, **k):
@@ -13500,7 +13500,7 @@ class TestGateUltraReviewFixes:
             def __exit__(self, *a):
                 return self._inner.__exit__(*a)
 
-        monkeypatch.setattr("claude_swap.switcher.FileLock", ConsumeLockBusy)
+        monkeypatch.setattr("agy_swap._core.switcher.FileLock", ConsumeLockBusy)
         out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
         assert out.error == "consume-busy", (
@@ -13533,7 +13533,7 @@ class TestGateUltraReviewFixes:
         monkeypatch.setattr(
             ClaudeAccountSwitcher, "_write_account_credentials", failing_write
         )
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13581,7 +13581,7 @@ class TestGateUltraReviewFixes:
         monkeypatch.setattr(
             s._store, "_write_unclaimed_credential", failing_stash
         )
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         assert out.error == "transient", (
@@ -13603,7 +13603,7 @@ class TestGateUltraReviewFixes:
                               "expiresAt": 2000}})
         s._write_account_credentials("1", "test@example.com", fresher)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13641,7 +13641,7 @@ class TestGateUltraReviewFixes:
                 "1", "test@example.com", self._OLD
             )
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=slow_refresh):
             t1 = threading.Thread(target=gate, args=("a",))
             t1.start()
@@ -13678,7 +13678,7 @@ class TestGateUltraReviewFixes:
              "fingerprint": oauth.credential_fingerprint(self._NEW)},
         )
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
         post.assert_not_called()               # no second grant consumed
@@ -13703,7 +13703,7 @@ class TestGateUltraReviewFixes:
             s._store._delete_account_credentials("1", "test@example.com")
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=refresh_and_remove):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -13721,7 +13721,7 @@ class TestGateUltraReviewFixes:
         """A profile marked stale (backup changed under a live session —
         e.g. a deliberate re-add) must not clobber the backup even when its
         expiresAt is newer."""
-        from claude_swap.session import STALE_MARKER, session_dir_for
+        from agy_swap._core.session import STALE_MARKER, session_dir_for
         s = self._switcher(sample_sequence_data)
         reimported = json.dumps({
             "claudeAiOauth": {"accessToken": "sk-readd",
@@ -13742,7 +13742,7 @@ class TestGateUltraReviewFixes:
             posted["creds"] = credentials
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
              patch.object(s, "_live_session_pids", return_value=[]):
             s.consume_backup_grant("1", "test@example.com", reimported)
@@ -13769,12 +13769,12 @@ class TestGateUltraReviewFixes:
         """
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=RuntimeError("boom")):
             with pytest.raises(RuntimeError):
                 s.consume_backup_grant("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(self._NEW, None)):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         assert out.error != "consume-busy"
@@ -13797,7 +13797,7 @@ class TestGateUltraReviewFixes:
             POSTed rt       = rt-foreign   (baseline: rt-bk)
             backup rt after = rt-n         (the foreign lineage's successor)
         """
-        from claude_swap.session import session_dir_for
+        from agy_swap._core.session import session_dir_for
         s = self._switcher(sample_sequence_data)
         backup = json.dumps({"claudeAiOauth": {
             "accessToken": "sk-bk", "refreshToken": "rt-bk",
@@ -13821,7 +13821,7 @@ class TestGateUltraReviewFixes:
             posted["creds"] = credentials
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
              patch.object(s, "_live_session_pids", return_value=[]):
             s.consume_backup_grant("1", "test@example.com", backup)
@@ -13845,7 +13845,7 @@ class TestGateUltraReviewFixes:
         Measured with `prof_exp > cur_exp` off:
             POSTed rt = rt-pf-SPENT   (baseline: rt-bk)
         """
-        from claude_swap.session import session_dir_for
+        from agy_swap._core.session import session_dir_for
         s = self._switcher(sample_sequence_data)
         backup = json.dumps({"claudeAiOauth": {
             "accessToken": "sk-bk", "refreshToken": "rt-bk",
@@ -13863,7 +13863,7 @@ class TestGateUltraReviewFixes:
             posted["creds"] = credentials
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=mock_refresh), \
              patch.object(s, "_live_session_pids", return_value=[]):
             s.consume_backup_grant("1", "test@example.com", backup)
@@ -13885,7 +13885,7 @@ class TestGateUltraReviewFixes:
             ClaudeAccountSwitcher, "_read_account_credentials_ex",
             lambda self_s, num, email: ("", True),
         )
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         post.assert_not_called()
         assert out.error == "transient"
@@ -13899,7 +13899,7 @@ class TestGateUltraReviewFixes:
         gate rotated it): adopt it instead of consuming another grant."""
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._NEW)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         post.assert_not_called()
         assert out.error is None
@@ -14173,7 +14173,7 @@ class TestGateUltraReviewFixes:
         """
         import logging
 
-        from claude_swap.session import is_session_stale
+        from agy_swap._core.session import is_session_stale
 
         s = self._switcher(sample_sequence_data)
         sess = s._session_dir("1", "test@example.com")
@@ -14403,7 +14403,7 @@ class TestActiveSlotStrikeParity:
         """A strike bound to the backup lineage must quarantine even though
         the LIVE credential's fingerprint differs (the strike/heal/re-POST
         loop the review demonstrated)."""
-        from claude_swap.usage_store import FetchRecord as FR
+        from agy_swap._core.usage_store import FetchRecord as FR
         sample_sequence_data["accounts"]["2"]["email"] = "b@example.com"
         s = ClaudeAccountSwitcher()
         s._setup_directories()
@@ -14435,7 +14435,7 @@ class TestActiveSlotStrikeParity:
     ):
         """Idle slots (info[5] = backup) keep the original heal rule: a
         replaced stored credential heals the strike."""
-        from claude_swap.usage_store import FetchRecord as FR
+        from agy_swap._core.usage_store import FetchRecord as FR
         sample_sequence_data["accounts"]["2"]["email"] = "b@example.com"
         s = ClaudeAccountSwitcher()
         s._setup_directories()
@@ -14469,7 +14469,7 @@ class TestActiveSlotStrikeParity:
                               "refreshToken": "rt-exp", "expiresAt": 1000}})
         s._write_account_credentials("2", "b@example.com", expired)
         monkeypatch.setenv("CLAUDE_SECURESTORAGE_CONFIG_DIR", "/tmp/redir")
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             rec = s._fetch_active_usage("2", "b@example.com", expired)
         post.assert_not_called()
         assert rec.error == "store-unmirrored"
@@ -14481,7 +14481,7 @@ class TestActiveSlotStrikeParity:
         """M1 extension: a degraded active read (keychain fallback) must not
         drive _resync_rotated_backup's write — the plaintext bytes may be
         the consumed predecessor."""
-        from claude_swap.oauth import UsageOutcome
+        from agy_swap._core.oauth import UsageOutcome
         sample_sequence_data["accounts"]["2"]["email"] = "b@example.com"
         s = ClaudeAccountSwitcher()
         s._setup_directories()
@@ -14493,7 +14493,7 @@ class TestActiveSlotStrikeParity:
         resync = MagicMock()
         monkeypatch.setattr(s, "_resync_rotated_backup", resync)
         with patch(
-            "claude_swap.oauth.try_fetch_usage_for_account",
+            "agy_swap._core.oauth.try_fetch_usage_for_account",
             return_value=UsageOutcome({"five_hour": {"utilization": 10}}),
         ):
             s._fetch_active_usage("2", "b@example.com", fresh)
@@ -14571,7 +14571,7 @@ class TestActiveReloginRecovery:
         return s._usage_store.entries(self.IDENT)["1"]
 
     def test_new_login_is_saved_then_fetched(self, temp_home: Path, monkeypatch):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", -3600)
         s, net = self._quarantined(temp_home, monkeypatch, old)
         assert self._collect(s).sentinel == USAGE_RELOGIN_REQUIRED
@@ -14589,7 +14589,7 @@ class TestActiveReloginRecovery:
         net.profile.assert_called_once_with("at-new")
 
     def test_no_attempt_inside_the_backoff(self, temp_home: Path, monkeypatch):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", -3600)
         s, net = self._quarantined(temp_home, monkeypatch, old)
         s._write_credentials(self._cred("new"))
@@ -14599,7 +14599,7 @@ class TestActiveReloginRecovery:
         assert net.mock_calls == []
 
     def test_cache_only_pass_makes_no_attempt(self, temp_home: Path, monkeypatch):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", -3600)
         s, net = self._quarantined(temp_home, monkeypatch, old)
         s._write_credentials(self._cred("new"))
@@ -14614,7 +14614,7 @@ class TestActiveReloginRecovery:
     def test_unverified_login_is_not_fetched_and_the_retry_is_paced(
         self, temp_home: Path, monkeypatch, profile
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", -3600)
         s, net = self._quarantined(temp_home, monkeypatch, old)
         s._write_credentials(self._cred("new"))
@@ -14634,7 +14634,7 @@ class TestActiveReloginRecovery:
     ):
         """The shape in which the active fetch falls back to the backup's
         grant: the new token is refused and the backup expires later."""
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", 7200)
         s, net = self._quarantined(temp_home, monkeypatch, old)
         new = self._cred("new", 3600)
@@ -14823,7 +14823,7 @@ class TestActiveReloginRecovery:
     def test_anything_short_of_a_usable_new_login_stays_quarantined(
         self, temp_home: Path, monkeypatch, case
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
         old = self._cred("old", 3600 if case == "same-generation" else -3600)
         s, net = self._quarantined(
             temp_home, monkeypatch, old,
@@ -14896,9 +14896,9 @@ class TestUltraReviewCoverageGaps:
                           return_value=self._EXPIRED), \
              patch.object(s, "_read_account_credentials",
                           side_effect=read_backup), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account"):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account"):
             rec = s._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert rec.error == "refresh-failed"     # demoted, no strike
@@ -14924,9 +14924,9 @@ class TestUltraReviewCoverageGaps:
                           return_value=self._EXPIRED), \
              patch.object(s, "_read_account_credentials",
                           side_effect=read_backup), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account"):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account"):
             rec = s._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert rec.error == "invalid_grant"
@@ -14942,9 +14942,9 @@ class TestUltraReviewCoverageGaps:
                           return_value=self._EXPIRED), \
              patch.object(s, "_read_account_credentials",
                           return_value=self._EXPIRED), \
-             patch("claude_swap.oauth.try_refresh_oauth_credentials",
+             patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(None, "invalid_grant")), \
-             patch("claude_swap.oauth.try_fetch_usage_for_account"):
+             patch("agy_swap._core.oauth.try_fetch_usage_for_account"):
             rec = s._fetch_active_usage("1", "test@example.com", self._EXPIRED)
 
         assert rec.error == "invalid_grant"
@@ -14959,17 +14959,17 @@ class TestUltraReviewCoverageGaps:
         """Locally-valid token, server 401s, degraded read: no consume, and
         the 401 ERROR record (not the keychain sentinel) reaches the store
         so backoff paces retries."""
-        from claude_swap.oauth import UsageOutcome
+        from agy_swap._core.oauth import UsageOutcome
         s = self._switcher(sample_sequence_data)
         fresh = json.dumps({
             "claudeAiOauth": {"accessToken": "sk-f", "refreshToken": "rt-f",
                               "expiresAt": 9999999999000}})
         s._record_active_verdict(ActiveCredentials("", False, True))
         with patch(
-            "claude_swap.oauth.try_fetch_usage_for_account",
+            "agy_swap._core.oauth.try_fetch_usage_for_account",
             return_value=UsageOutcome(None, error="http-401"),
         ), patch(
-            "claude_swap.oauth.try_refresh_oauth_credentials"
+            "agy_swap._core.oauth.try_refresh_oauth_credentials"
         ) as post:
             rec = s._fetch_active_usage("1", "test@example.com", fresh)
         post.assert_not_called()
@@ -15015,7 +15015,7 @@ class TestUltraReviewCoverageGaps:
             "claudeAiOauth": {"accessToken": "b", "refreshToken": "rt2",
                               "expiresAt": 9999999999000}})
         s._write_account_credentials("1", "test@example.com", old)
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    return_value=oauth.RefreshOutcome(new, None)), \
              patch.object(s, "_write_credentials") as write_live:
             out = s.consume_backup_grant("1", "test@example.com", old)
@@ -15077,7 +15077,7 @@ class TestUnreadableBackupIsNotAbsent:
             monkeypatch.setattr(macos_keychain, "get_password", _raise_locked)
             return oauth.RefreshOutcome(self._NEW, None)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=refresh_then_lock):
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15392,7 +15392,7 @@ class TestStashReaderUnreadableVsAbsent:
         entry_path = s._store._stash_entry_path(self._stash_successor(s))
         entry_path.chmod(0o000)
         try:
-            with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+            with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                        side_effect=self._post_rejects_spent) as post:
                 out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         finally:
@@ -15421,7 +15421,7 @@ class TestStashReaderUnreadableVsAbsent:
         s._write_account_credentials("1", "test@example.com", self._OLD)
         self._stash_successor(s)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
         assert not post.called, "adopted successor must short-circuit the POST"
@@ -15438,7 +15438,7 @@ class TestStashReaderUnreadableVsAbsent:
         s = self._switcher(sample_sequence_data)
         s._write_account_credentials("1", "test@example.com", self._OLD)
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._post_rejects_spent) as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15461,7 +15461,7 @@ class TestStashReaderUnreadableVsAbsent:
         entry_path = s._store._stash_entry_path(self._stash_successor(s))
         entry_path.write_text("not-valid-base64!!!", encoding="utf-8")
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._post_rejects_spent) as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15489,7 +15489,7 @@ class TestStashReaderUnreadableVsAbsent:
         entry_path = s._store._stash_entry_path(self._stash_successor(s))
         entry_path.write_bytes(b"\xff\xfegarbled")
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._post_rejects_spent) as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15510,7 +15510,7 @@ class TestStashReaderUnreadableVsAbsent:
         s._write_account_credentials("1", "test@example.com", self._OLD)
         s._store._stash_entry_path(self._stash_successor(s)).unlink()
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._post_rejects_spent) as post:
             out = s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15533,7 +15533,7 @@ class TestStashReaderUnreadableVsAbsent:
         s._write_account_credentials("1", "test@example.com", self._OLD)
         s._store._stash_entry_path(self._stash_successor(s)).unlink()
 
-        with patch("claude_swap.oauth.try_refresh_oauth_credentials",
+        with patch("agy_swap._core.oauth.try_refresh_oauth_credentials",
                    side_effect=self._post_rejects_spent):
             s.consume_backup_grant("1", "test@example.com", self._OLD)
 
@@ -15570,7 +15570,7 @@ class TestStashReaderUnreadableVsAbsent:
                  "consumedFp": oauth.credential_fingerprint(self._OLD),
                  "fingerprint": oauth.credential_fingerprint(self._NEW)},
             )
-            with patch("claude_swap.oauth.try_refresh_oauth_credentials") as post:
+            with patch("agy_swap._core.oauth.try_refresh_oauth_credentials") as post:
                 out = s.consume_backup_grant("1", "test@example.com", self._OLD)
         finally:
             entry_path.chmod(0o600)
@@ -15677,7 +15677,7 @@ class TestPollPolicyInputsCarryTheWeeklyLine:
     ):
         import os
 
-        from claude_swap.settings import set_setting, settings_path
+        from agy_swap._core.settings import set_setting, settings_path
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -15700,8 +15700,8 @@ class TestPollPolicyInputsCarryTheWeeklyLine:
         assert switcher._poll_policy_inputs() == (85.0, 99.0, ("Fable",))
 
     def test_plans_after_fetch_hands_the_planner_both_lines(self, temp_home):
-        from claude_swap import poll_policy
-        from claude_swap.usage_store import FetchRecord
+        from agy_swap._core import poll_policy
+        from agy_swap._core.usage_store import FetchRecord
 
         switcher = ClaudeAccountSwitcher()
         switcher._setup_directories()
@@ -15725,7 +15725,7 @@ class TestSwitchTransactionRollback:
     never by truncating the live file in place (#419)."""
 
     def _transaction(self, tmp_path: Path, original: str):
-        from claude_swap.models import SwitchTransaction
+        from agy_swap._core.models import SwitchTransaction
 
         config_path = tmp_path / ".claude.json"
         config_path.write_text(original)
@@ -15765,7 +15765,7 @@ class TestSwitchTransactionRollback:
         def refuse(src, dst, **kwargs):
             raise OSError(28, "No space left on device")
 
-        monkeypatch.setattr("claude_swap.fsutil.replace_with_retry", refuse)
+        monkeypatch.setattr("agy_swap._core.fsutil.replace_with_retry", refuse)
         assert tx.rollback(MagicMock()) is False
         assert config_path.read_text() == '{"half": "written"}'
         assert list(tmp_path.iterdir()) == [config_path]
@@ -15783,7 +15783,7 @@ class TestSalvageCopyMode:
         config_path = temp_home / ".claude.json"
         config_path.write_text('{"primaryApiKey": "sk-test", "torn":')
         switcher = ClaudeAccountSwitcher()
-        monkeypatch.setattr("claude_swap.fsutil.os.fchmod", lambda *a, **k: None)
+        monkeypatch.setattr("agy_swap._core.fsutil.os.fchmod", lambda *a, **k: None)
         old_umask = os.umask(0o022)
         try:
             salvage = switcher._salvage_unreadable(config_path, False, [])
@@ -15867,7 +15867,7 @@ class TestSessionProfileQuarantineRecovery:
         s._usage_store.clock = lambda: after_backoff
         # Every pass looks at the profile, as a one-shot command does. The
         # tests of the reuse set the window themselves.
-        monkeypatch.setattr("claude_swap.switcher._SESSION_LOGIN_RECHECK_S", 0.0)
+        monkeypatch.setattr("agy_swap._core.switcher._SESSION_LOGIN_RECHECK_S", 0.0)
         return s, net
 
     @staticmethod
@@ -15898,7 +15898,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_renewed_session_profile_heals_quarantined_slot(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -15920,7 +15920,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_live_session_is_not_adopted_or_unquarantined(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -15939,7 +15939,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_drifted_session_identity_stays_quarantined(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -15951,8 +15951,8 @@ class TestSessionProfileQuarantineRecovery:
         assert net.mock_calls == []
 
     def test_stale_profile_stays_quarantined(self, temp_home: Path, monkeypatch):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
-        from claude_swap.session import mark_session_stale
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.session import mark_session_stale
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -15967,7 +15967,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_unfingerprinted_strike_does_not_adopt_or_unquarantine(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -15991,7 +15991,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_unrequested_pass_does_not_adopt_or_rewrite_backup(
         self, temp_home: Path, monkeypatch, fetch_arg: set[str]
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -16007,7 +16007,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_active_slot_quarantined_session_not_adopted(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -16032,7 +16032,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_another_collectors_lease_defers_session_adoption(
         self, temp_home: Path, monkeypatch
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -16057,7 +16057,7 @@ class TestSessionProfileQuarantineRecovery:
         every pass inside the recheck window, and the next one after it."""
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
-        monkeypatch.setattr("claude_swap.switcher._SESSION_LOGIN_RECHECK_S", 60.0)
+        monkeypatch.setattr("agy_swap._core.switcher._SESSION_LOGIN_RECHECK_S", 60.0)
         self._seed_session(s, old)  # a profile with nothing newer in it
         looks = self._count_looks(s, monkeypatch)
 
@@ -16078,11 +16078,11 @@ class TestSessionProfileQuarantineRecovery:
         """A slot nominated while another collector held its row stays
         nominated from the remembered answer. The worker that then wins the
         lease reads the profile itself, and its attempt ends the reuse."""
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
-        monkeypatch.setattr("claude_swap.switcher._SESSION_LOGIN_RECHECK_S", 60.0)
+        monkeypatch.setattr("agy_swap._core.switcher._SESSION_LOGIN_RECHECK_S", 60.0)
         held_claim = s._usage_store.reserve(
             ["2"], self._ident(), respect_plans=False, struck_ok={"2"}
         )
@@ -16118,7 +16118,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_tokenless_or_partial_profile_stays_quarantined(
         self, temp_home: Path, monkeypatch, payload: dict
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)
@@ -16134,7 +16134,7 @@ class TestSessionProfileQuarantineRecovery:
     def test_under_lock_reread_rejects_tokenless_or_struck_profile(
         self, temp_home: Path, monkeypatch, bad_kind: str
     ):
-        from claude_swap.json_output import USAGE_RELOGIN_REQUIRED
+        from agy_swap._core.json_output import USAGE_RELOGIN_REQUIRED
 
         old = self._cred("old", -3600)
         s, net = self._quarantined_idle_slot(temp_home, monkeypatch, old)

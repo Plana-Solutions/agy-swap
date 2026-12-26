@@ -1,13 +1,13 @@
-"""Tests for the shared usage bar and its palette (``claude_swap.usage_bars``)."""
+"""Tests for the shared usage bar and its palette (``agy_swap._core.usage_bars``)."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
 
-from claude_swap import usage_bars
-from claude_swap.tui.theme import CSWAP_DARK, CSWAP_LIGHT
-from claude_swap.usage_bars import (
+from agy_swap._core import usage_bars
+from agy_swap._core.tui.theme import CSWAP_DARK, CSWAP_LIGHT
+from agy_swap._core.usage_bars import (
     BAR_EMPTY,
     BAR_FILLED,
     BAR_HALF,
@@ -83,7 +83,7 @@ def test_light_tints_meet_AA_on_the_light_background():
 
 def test_importing_the_bar_module_does_not_import_textual():
     code = (
-        "import sys, claude_swap.usage_bars, claude_swap.usage_rows; "
+        "import sys, agy_swap._core.usage_bars, agy_swap._core.usage_rows; "
         "print('textual' in sys.modules)"
     )
     out = subprocess.run(

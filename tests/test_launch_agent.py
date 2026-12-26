@@ -20,8 +20,8 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import app_bundle, launch_agent
-from claude_swap.exceptions import ClaudeSwitchError
+from agy_swap._core import app_bundle, launch_agent
+from agy_swap._core.exceptions import ClaudeSwitchError
 
 PROGRAM = ["/Users/x/.local/bin/cswap"]
 UID = 501
@@ -206,7 +206,7 @@ def test_resolve_program_makes_a_relative_argv0_absolute(tmp_path, monkeypatch):
 def test_resolve_program_falls_back_to_the_interpreter_without_a_script(tmp_path):
     with patch.object(launch_agent.sys, "argv", [str(tmp_path / "gone")]):
         with patch.object(launch_agent.shutil, "which", return_value=None):
-            assert launch_agent.resolve_program() == [sys.executable, "-m", "claude_swap"]
+            assert launch_agent.resolve_program() == [sys.executable, "-m", "agy_swap._core"]
 
 
 def test_resolve_program_ignores_an_argv0_that_is_not_cswap(tmp_path):
@@ -977,7 +977,7 @@ def _stamp(data, pid, version="0.0.0", source=None):
 
 
 def test_write_worker_stamp_records_this_process_and_build(tmp_path):
-    from claude_swap.update_check import install_identity
+    from agy_swap._core.update_check import install_identity
 
     _home, data = _homes(tmp_path)
     launch_agent.write_worker_stamp(data)
@@ -991,7 +991,7 @@ def test_worker_build_is_stale_for_the_running_pids_own_older_stamp(tmp_path, mo
     _home, data = _homes(tmp_path)
     _stamp(data, pid=4242, version="0.0.0")
     monkeypatch.setattr(
-        "claude_swap.update_check.install_identity",
+        "agy_swap._core.update_check.install_identity",
         lambda: {"version": "1.0.0", "source": None},
     )
     with patch.object(launch_agent.subprocess, "run", side_effect=_FakeLaunchd()):
@@ -1082,7 +1082,7 @@ def test_worker_build_compares_the_commit_too(tmp_path, monkeypatch):
     _home, data = _homes(tmp_path)
     _stamp(data, pid=4242, version="1.0.0b1", source="aaaaaaa")
     monkeypatch.setattr(
-        "claude_swap.update_check.install_identity",
+        "agy_swap._core.update_check.install_identity",
         lambda: {"version": "1.0.0b1", "source": "bbbbbbb"},
     )
     assert launch_agent.worker_build_is_stale(4242, data) is True
@@ -1094,7 +1094,7 @@ def test_ensure_restarts_a_running_worker_of_an_older_build(tmp_path, monkeypatc
     _login_plist(home)
     _stamp(data, pid=4242, version="0.0.0")
     monkeypatch.setattr(
-        "claude_swap.update_check.install_identity",
+        "agy_swap._core.update_check.install_identity",
         lambda: {"version": "1.0.0", "source": None},
     )
     fake = _FakeLaunchd(loaded=True, pid=4242)
@@ -1111,7 +1111,7 @@ def test_ensure_leaves_a_current_build_alone(tmp_path, monkeypatch):
     _login_plist(home)
     _stamp(data, pid=4242, version="1.0.0")
     monkeypatch.setattr(
-        "claude_swap.update_check.install_identity",
+        "agy_swap._core.update_check.install_identity",
         lambda: {"version": "1.0.0", "source": None},
     )
     result = _ensure(_FakeLaunchd(loaded=True, pid=4242), home, data)
@@ -1124,7 +1124,7 @@ def test_status_reports_the_running_build_and_whether_it_is_stale(tmp_path, monk
     _login_plist(home)
     _stamp(data, pid=4242, version="0.9.0", source="abcdef0123")
     monkeypatch.setattr(
-        "claude_swap.update_check.install_identity",
+        "agy_swap._core.update_check.install_identity",
         lambda: {"version": "1.0.0", "source": None},
     )
     fake = _FakeLaunchd(loaded=True, pid=4242)

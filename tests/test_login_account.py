@@ -10,14 +10,14 @@ from unittest.mock import patch
 
 import pytest
 
-from claude_swap import signin
-from claude_swap.exceptions import (
+from agy_swap._core import signin
+from agy_swap._core.exceptions import (
     ConfigError,
     SignInError,
     SwitchError,
     ValidationError,
 )
-from claude_swap.switcher import ClaudeAccountSwitcher
+from agy_swap._core.switcher import ClaudeAccountSwitcher
 
 
 def _creds(tag: str) -> str:
@@ -78,7 +78,7 @@ def _switcher(temp_home: Path, *, live=A, stored=((1, A),)) -> ClaudeAccountSwit
 
 
 def _login(s: ClaudeAccountSwitcher, result, *args, **kwargs):
-    with patch("claude_swap.signin.run", return_value=result) as run:
+    with patch("agy_swap._core.signin.run", return_value=result) as run:
         s.login_account(*args, **kwargs)
     return run
 
@@ -326,7 +326,7 @@ def test_a_slot_that_changed_hands_during_the_sign_in_is_not_replaced(
         s.swap_accounts("2", "3")
         return _sign_in(*C)
 
-    with patch("claude_swap.signin.run", side_effect=swap_then_return):
+    with patch("agy_swap._core.signin.run", side_effect=swap_then_return):
         with pytest.raises(SignInError, match="Account 2 is b@example.com"):
             s.login_account("2")
 
@@ -340,7 +340,7 @@ def test_the_named_account_moved_during_the_sign_in_is_reported(temp_home: Path)
         s.swap_accounts("2", "3")
         return _sign_in(*B)
 
-    with patch("claude_swap.signin.run", side_effect=swap_then_return):
+    with patch("agy_swap._core.signin.run", side_effect=swap_then_return):
         with pytest.raises(SignInError, match="removed or moved"):
             s.login_account("2")
 
@@ -350,7 +350,7 @@ def test_the_named_account_moved_during_the_sign_in_is_reported(temp_home: Path)
 def test_the_dead_mark_is_read_under_the_lock(temp_home: Path):
     """Read before the lock, the mark could be cleared by another cswap that
     repaired the slot in between, and that repair would then be replaced."""
-    from claude_swap.locking import FileLock
+    from agy_swap._core.locking import FileLock
 
     s = _switcher(temp_home, stored=((1, A), (2, B)))
     lock_held = []
@@ -488,7 +488,7 @@ def test_a_switch_made_while_the_browser_was_open_is_left_standing(
         capsys.readouterr()
         return _sign_in(*A)
 
-    with patch("claude_swap.signin.run", side_effect=switch_then_return), \
+    with patch("agy_swap._core.signin.run", side_effect=switch_then_return), \
          patch.object(s, "_activate_stored_login") as activate:
         s.login_account("1")
 
@@ -562,7 +562,7 @@ def test_a_credential_that_is_another_accounts_is_refused(temp_home: Path):
     config names (a Keychain item left by a dead run): nothing is stored."""
     s = _switcher(temp_home)
 
-    with patch("claude_swap.oauth.fetch_oauth_profile",
+    with patch("agy_swap._core.oauth.fetch_oauth_profile",
                return_value={"uuid": "u-someone-else", "email": "x@example.com",
                              "organizationUuid": "org-x"}):
         with pytest.raises(ConfigError, match="does not belong"):
@@ -576,7 +576,7 @@ def test_an_account_and_an_email_together_are_rejected_before_signing_in(
 ):
     s = _switcher(temp_home)
 
-    with patch("claude_swap.signin.run") as run:
+    with patch("agy_swap._core.signin.run") as run:
         with pytest.raises(ValidationError, match="--email cannot be combined"):
             s.login_account("1", email="a@example.com")
 
@@ -587,7 +587,7 @@ def test_an_api_key_account_has_no_sign_in(temp_home: Path):
     s = _switcher(temp_home, stored=())
     s.add_account_from_token("sk-ant-api03-key")
 
-    with patch("claude_swap.signin.run") as run:
+    with patch("agy_swap._core.signin.run") as run:
         with pytest.raises(ValidationError, match="API key"):
             s.login_account("1")
 
@@ -598,7 +598,7 @@ def test_a_setup_token_account_records_no_account_to_sign_in_as(temp_home: Path)
     s = _switcher(temp_home, stored=())
     s.add_account_from_token("sk-ant-oat01-setup")
 
-    with patch("claude_swap.signin.run") as run:
+    with patch("agy_swap._core.signin.run") as run:
         with pytest.raises(ValidationError, match="added from a token"):
             s.login_account("1")
 
@@ -612,7 +612,7 @@ def test_an_account_removed_during_the_sign_in_is_reported(temp_home: Path):
         s.remove_account("2", assume_yes=True)
         return _sign_in(*B)
 
-    with patch("claude_swap.signin.run", side_effect=remove_then_return):
+    with patch("agy_swap._core.signin.run", side_effect=remove_then_return):
         with pytest.raises(SignInError, match="was removed"):
             s.login_account("2")
 
@@ -636,7 +636,7 @@ def test_add_on_an_account_already_saved_points_at_login(
 
 
 def test_the_relogin_note_names_the_account_when_it_is_known():
-    from claude_swap.switcher import (
+    from agy_swap._core.switcher import (
         SENTINEL_NOTES, USAGE_RELOGIN_REQUIRED, USAGE_API_KEY, sentinel_note,
     )
 
