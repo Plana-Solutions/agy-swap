@@ -422,9 +422,20 @@ def resend(instance: Instance, session: str, state: dict) -> bool:
     return True
 
 
+def acp_log_files(instance: Instance, pid: int) -> list[Path]:
+    """The process's own log. T3 now names it with `--log-file` (acp-server-t3-<uuid>.log);
+    without that flag Antigravity names it after the pid (acp-server-<time>-<pid>.log)."""
+    command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
+                             capture_output=True, text=True).stdout
+    flag = re.search(r"--log-file[= ](\S+)", command)
+    if flag:
+        return [Path(flag.group(1))]
+    return list((instance.profile / "antigravity-acp" / "log").glob(f"acp-server-*-{pid}.log"))
+
+
 def signed_in_email(instance: Instance, pid: int) -> str | None:
     email = None
-    for log_path in (instance.profile / "antigravity-acp" / "log").glob(f"acp-server-*-{pid}.log"):
+    for log_path in acp_log_files(instance, pid):
         try:
             for line in log_path.read_text(errors="replace").splitlines():
                 if "authenticated successfully as " in line:
